@@ -200,3 +200,59 @@ def test_pagination_and_mcp_provider_errors_do_not_disclose_paths(tmp_path,monke
         monkeypatch.setattr(store.brain,'search',fail)
         result=c.post('/mcp',headers={'Accept':'application/json, text/event-stream'},json={'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'search_knowledge','arguments':{'query':'test'}}}).json()['result']
         assert result['isError'] and 'never-disclose' not in json.dumps(result)
+
+
+def test_crawlable_identity_share_tags_and_llms_bio(tmp_path, monkeypatch):
+    from html.parser import HTMLParser
+    module, store = fixture_app(tmp_path, monkeypatch)
+    origin = 'https://portfolio.example.test'
+    monkeypatch.setenv('PUBLIC_ORIGIN', origin)
+    (store.brain.scope('public') / 'portfolio.json').write_text(json.dumps({
+        'name': 'Avery <Lee>', 'role': 'Engineering Lead', 'location': 'Bay Area',
+        'summary': 'Avery builds fixture agent platforms.', 'linkedin': 'https://example.test/in/avery',
+        'github': 'https://github.example.test/avery', 'x': 'https://x.example.test/averybuilds',
+        'focusLines': ['Fixture agent runtimes'], 'skills': ['Temporal', 'Evals'],
+        'career': [{'company': 'Fixture Co', 'role': 'Engineering Lead', 'dates': '2024 – Present', 'note': ''}],
+    }))
+    dist = tmp_path / 'dist'; dist.mkdir()
+    (dist / 'index.html').write_text('<!doctype html><html lang="en"><head><title>Portfolio</title>'
+                                     '<meta name="description" content="x"></head><body><div id="root"></div></body></html>')
+    monkeypatch.setattr(module, 'frontend_dist', dist)
+    with TestClient(module.app) as c:
+        home = c.get('/')
+        head, body = home.text.split('</head>', 1)
+        # The first HTML response carries the identity without JavaScript.
+        root = body.split('<div id="root">', 1)[1].split('</div>', 1)[0]
+        assert '<h1>Avery &lt;Lee&gt;</h1>' in root and 'Avery builds fixture agent platforms.' in root
+        assert 'Engineering Lead at Fixture Co' in root and 'href="https://github.example.test/avery"' in root
+        assert 'Avery <Lee>' not in body
+        for tag in ('og:title', 'og:description', 'og:image', 'og:url', 'twitter:card'):
+            assert tag in head
+        assert f'content="{origin}/"' in head and 'name="twitter:creator" content="@averybuilds"' in head
+
+        class LD(HTMLParser):
+            def __init__(self):super().__init__();self.on=False;self.data=[]
+            def handle_starttag(self, tag, attrs):self.on=('type', 'application/ld+json') in attrs
+            def handle_data(self, data):
+                if self.on:self.data.append(json.loads(data))
+            def handle_endtag(self, tag):self.on=False
+        parser = LD(); parser.feed(home.text)
+        person = parser.data[0]['@graph'][1]['mainEntity']
+        assert person['sameAs'] == ['https://example.test/in/avery', 'https://github.example.test/avery', 'https://x.example.test/averybuilds']
+        assert person['worksFor']['name'] == 'Fixture Co' and person['knowsAbout'] == ['Temporal', 'Evals']
+        about = c.get('/about').text
+        assert 'og:type" content="profile"' in about and 'https://github.example.test/avery' in about
+        assert f'<link rel="canonical" href="{origin}/agents">' in c.get('/agents').text
+        llms = c.get('/llms.txt').text
+        assert llms.startswith('# Avery <Lee>\n') and 'Avery builds fixture agent platforms.' in llms
+        assert '[Resume](/resume)' in llms and '# Portfolio public agent interface' in llms
+
+
+def test_resume_head_adds_canonical_share_tags_and_person():
+    from harness.portfolio import Portfolio
+    from harness.public_pages import resume_head
+    profile = Portfolio(name='Avery', role='Lead', linkedin='https://example.test/in/avery')
+    html = resume_head('<html><head><title>x</title></head><body></body></html>', profile, 'https://p.test', 'Lead <of> things')
+    head = html.split('</head>')[0]
+    assert '<link rel="canonical" href="https://p.test/resume">' in head
+    assert 'og:description" content="Lead &lt;of&gt; things"' in head and '"sameAs": ["https://example.test/in/avery"]' in head
