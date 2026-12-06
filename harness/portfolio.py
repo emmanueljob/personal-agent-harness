@@ -44,6 +44,8 @@ class Portfolio(BaseModel):
     focus: str = ""
     location: str = ""
     linkedin: str = ""
+    github: str = ""
+    x: str = ""
     source: str = ""
     sourceDate: str = ""
     summary: str = ""
@@ -58,7 +60,7 @@ class Portfolio(BaseModel):
     career: list[Career] = Field(default_factory=list)
     skills: list[str] = Field(default_factory=list)
 
-    @field_validator("linkedin")
+    @field_validator("linkedin", "github", "x")
     @classmethod
     def safe_link(cls, value):
         if value and not value.startswith("https://"):

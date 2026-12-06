@@ -17,6 +17,8 @@ RESTART_BENCHMARK = '/writing/personal-agent-harness-restart-benchmark'
 RESTART_TITLE = 'Personal Agent Harness restart benchmark'
 RESTART_REVISION = 'dd0a21ef4952334c5b67204aa6228240e18dbf26'
 STYLESHEET = '/portfolio-reading.css'
+RESUME = '/resume'
+SHARE_IMAGE = '/images/alpine-panorama.jpeg'
 
 
 def public_origin(request):
@@ -39,22 +41,106 @@ def description(profile):
     return ' · '.join(field for field in (profile.name, profile.role, profile.focus, profile.location) if field)
 
 
-def metadata(origin, path, summary):
+def profile_links(profile):
+    """Published profile URLs that identify the same person (schema.org sameAs)."""
+    return [url for url in (profile.linkedin, profile.github, profile.x) if url]
+
+
+def x_handle(profile):
+    from urllib.parse import urlsplit
+    path = urlsplit(profile.x).path.strip('/') if profile.x else ''
+    return '@' + path.split('/')[0] if path else ''
+
+
+def person(profile, origin):
+    """Person entity shared by every page so search and answer engines resolve one identity."""
+    data = {'@type': 'Person', '@id': origin + ABOUT + '#person', 'name': profile.name, 'url': origin + ABOUT}
+    if profile.role:
+        data['jobTitle'] = profile.role
+    if profile.summary:
+        data['description'] = profile.summary
+    if profile.location:
+        data['homeLocation'] = {'@type': 'Place', 'name': profile.location}
+    if profile.career and profile.career[0].company:
+        data['worksFor'] = {'@type': 'Organization', 'name': profile.career[0].company}
+    if profile.skills:
+        data['knowsAbout'] = profile.skills[:20]
+    if links := profile_links(profile):
+        data['sameAs'] = links
+    return data
+
+
+def json_ld(structured):
+    payload = json.dumps(structured, ensure_ascii=False).replace('<', '\\u003c')
+    return f'<script type="application/ld+json">{payload}</script>'
+
+
+def social(origin, path, title, summary, profile=None, kind='website'):
+    """Open Graph and Twitter Card tags so shared links render a title, summary and image."""
+    tags = {'og:type': kind, 'og:title': title, 'og:description': summary, 'og:url': origin + path,
+            'og:image': origin + SHARE_IMAGE, 'og:image:width': '1376', 'og:image:height': '768'}
+    if profile and has_bio(profile):
+        tags['og:site_name'] = profile.name
+    html = ''.join(f'<meta property="{key}" content="{escape(value)}">' for key, value in tags.items())
+    twitter = {'twitter:card': 'summary_large_image', 'twitter:title': title, 'twitter:description': summary,
+               'twitter:image': origin + SHARE_IMAGE}
+    if profile and (handle := x_handle(profile)):
+        twitter['twitter:creator'] = handle
+    return html + ''.join(f'<meta name="{key}" content="{escape(value)}">' for key, value in twitter.items())
+
+
+def canonical(origin, path):
+    return f'<link rel="canonical" href="{escape(origin + path)}">'
+
+
+def metadata(origin, path, summary, title='', profile=None, kind='website'):
     return (f'<meta name="description" content="{escape(summary)}">'
-            f'<link rel="canonical" href="{escape(origin + path)}">'
-            f'<link rel="stylesheet" href="{STYLESHEET}">')
+            + canonical(origin, path)
+            + (social(origin, path, title, summary, profile, kind) if title else '')
+            + f'<link rel="stylesheet" href="{STYLESHEET}">')
 
 
-def homepage_html(html, profile, origin):
+def homepage_summary(profile, resume=False):
+    """Crawlable first render inside #root. React replaces it on mount, so visitors see the app."""
+    byline = ' · '.join(field for field in (profile.role, profile.location) if field)
+    html = f'<article class="static-summary"><h1>{escape(profile.name)}</h1>'
+    if byline:
+        html += f'<p>{escape(byline)}</p>'
+    if profile.summary:
+        html += f'<p>{escape(profile.summary)}</p>'
+    if profile.focusLines:
+        html += '<ul>' + ''.join(f'<li>{escape(line)}</li>' for line in profile.focusLines) + '</ul>'
+    if profile.career:
+        html += '<h2>Experience</h2><ul>' + ''.join(
+            f'<li>{escape(job.role)} at {escape(job.company)}' + (f' ({escape(job.dates)})' if job.dates else '') + '</li>'
+            for job in profile.career) + '</ul>'
+    html += '<h2>Read more</h2><ul>' + f'<li>{link(ABOUT, "About " + profile.name)}</li>'
+    if resume:
+        html += f'<li>{link(RESUME, "Resume")}</li>'
+    if project := case_study(profile):
+        html += f'<li>{link(CASE_STUDY, project.title)}</li>'
+    html += f'<li>{link(RESTART_BENCHMARK, RESTART_TITLE)}</li>'
+    for url, label in ((profile.linkedin, 'LinkedIn'), (profile.github, 'GitHub'), (profile.x, 'X')):
+        if url:
+            html += f'<li>{link(url, label)}</li>'
+    return html + '</ul></article>'
+
+
+def homepage_html(html, profile, origin, resume=False):
     if verification := os.getenv('GOOGLE_SITE_VERIFICATION', '').strip():
         tag = f'<meta name="google-site-verification" content="{escape(verification)}">'
         html = html.replace('</head>', tag + '</head>', 1)
     if not has_bio(profile):
         return html
-    title = escape(f'{profile.name} — {profile.role or "Portfolio"}')
-    html = sub(r'<title>[^<]*</title>', lambda _: f'<title>{title}</title>', html, count=1)
+    plain = f'{profile.name} — {profile.role or "Portfolio"}'
+    summary = profile.summary or description(profile)
+    html = sub(r'<title>[^<]*</title>', lambda _: f'<title>{escape(plain)}</title>', html, count=1)
     html = sub(r'<meta name="description"[^>]*>', '', html, count=1)
-    html = html.replace('</head>', metadata(origin, '/', description(profile)) + '</head>', 1)
+    graph = {'@context': 'https://schema.org', '@graph': [
+        {'@type': 'WebSite', '@id': origin + '/#website', 'url': origin + '/', 'name': profile.name},
+        {'@type': 'ProfilePage', 'url': origin + '/', 'mainEntity': person(profile, origin)}]}
+    html = html.replace('</head>', metadata(origin, '/', summary, plain, profile, 'profile') + json_ld(graph) + '</head>', 1)
+    html = html.replace('<div id="root"></div>', f'<div id="root">{homepage_summary(profile, resume)}</div>', 1)
     project = case_study(profile)
     reading = f'<nav class="portfolio-reading" aria-label="Read the portfolio">{link(ABOUT, "About " + profile.name)}'
     if project:
@@ -63,15 +149,12 @@ def homepage_html(html, profile, origin):
     return html.replace('</body>', reading + '</body>', 1)
 
 
-def page(origin, path, title, summary, body, structured=None):
-    data = ''
-    if structured:
-        payload = json.dumps(structured, ensure_ascii=False).replace('<', '\\u003c')
-        data = f'<script type="application/ld+json">{payload}</script>'
+def page(origin, path, title, summary, body, structured=None, profile=None, kind='article'):
+    data = json_ld(structured) if structured else ''
     return HTMLResponse(f'''<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{escape(title)}</title>{metadata(origin, path, summary)}{data}</head>
+<title>{escape(title)}</title>{metadata(origin, path, summary, title, profile, kind)}{data}</head>
 <body class="reading-page">
 <header class="reading-header"><nav aria-label="Portfolio">{link('/', 'Portfolio')}{link(ABOUT, 'About') if path != ABOUT else ''}</nav></header>
 <main class="reading-content">{body}</main>
@@ -82,7 +165,6 @@ def bio_page(profile, project, origin):
     byline = ' · '.join(field for field in (profile.role, profile.location) if field)
     bio = f'<p class="reading-lede">{escape(profile.summary)}</p>' if profile.summary else ''
     focus = f'<p>{escape(profile.focus)}</p>' if profile.focus else ''
-    linkedin = link(profile.linkedin, 'LinkedIn profile') if profile.linkedin else ''
     career = ''
     if profile.career:
         entries = ''.join(
@@ -95,15 +177,14 @@ def bio_page(profile, project, origin):
     if project:
         work += f'<h3>{link(CASE_STUDY, project.title)}</h3><p>{escape(project.description)}</p>'
     work += f'<h3>{link(RESTART_BENCHMARK, RESTART_TITLE)}</h3></section>'
-    person = {'@type': 'Person', '@id': origin + ABOUT + '#person', 'name': profile.name, 'url': origin + ABOUT}
-    if profile.role:
-        person['jobTitle'] = profile.role
-    if profile.linkedin:
-        person['sameAs'] = [profile.linkedin]
+    links = ' · '.join(link(url, label) for url, label in (
+        (profile.linkedin, 'LinkedIn profile'), (profile.github, 'GitHub'), (profile.x, 'X')) if url)
+    linkedin = f'<p>{links}</p>' if links else ''
     return page(origin, ABOUT, f'{profile.name} — About', description(profile), f'''
 <h1>{escape(profile.name)}</h1><p class="reading-byline">{escape(byline)}</p>
 {bio}{focus}{linkedin}{work}{career}''',
-                {'@context': 'https://schema.org', '@type': 'ProfilePage', 'mainEntity': person})
+                {'@context': 'https://schema.org', '@type': 'ProfilePage', 'mainEntity': person(profile, origin)},
+                profile, 'profile')
 
 
 def project_page(profile, project, origin):
@@ -132,7 +213,9 @@ def project_page(profile, project, origin):
     <p>Pick one class of changes. Track merged PRs per week, review rounds, time spent on human review, and cost per merged PR before and after adding the agent reviewer. Keep an eye on rollbacks and follow-up fixes so the throughput numbers have a quality check.</p>
   </section>
   <footer>{source_links}<p>Related work · {link(RESTART_BENCHMARK, RESTART_TITLE)}</p></footer>
-</article>''')
+</article>''', {'@context': 'https://schema.org', '@type': 'Article', 'headline': project.title,
+               'description': project.description, 'author': {'@id': origin + ABOUT + '#person', 'name': profile.name},
+               'mainEntityOfPage': origin + CASE_STUDY, 'image': origin + SHARE_IMAGE}, profile)
 
 
 def restart_benchmark_page(profile, origin):
@@ -143,12 +226,21 @@ def restart_benchmark_page(profile, origin):
     summary = 'An 18-trial Temporal benchmark for AI agent restarts during approval, tool retries and duplicate writes. Includes reproduction steps.'
     return page(origin, RESTART_BENCHMARK, RESTART_TITLE, summary, body, {
         '@context': 'https://schema.org', '@type': 'TechArticle', 'headline': RESTART_TITLE,
-        'author': {'@type': 'Person', 'name': profile.name, 'url': origin + ABOUT},
-        'mainEntityOfPage': origin + RESTART_BENCHMARK,
-    })
+        'author': {'@type': 'Person', '@id': origin + ABOUT + '#person', 'name': profile.name, 'url': origin + ABOUT},
+        'mainEntityOfPage': origin + RESTART_BENCHMARK, 'description': summary, 'image': origin + SHARE_IMAGE,
+    }, profile)
 
 
-def mount_public_pages(app, get_portfolio):
+def resume_head(html, profile, origin, headline):
+    """Canonical, share tags and Person data for the separately rendered HTML resume."""
+    title = f'{profile.name} — Resume'
+    structured = {'@context': 'https://schema.org', '@type': 'ProfilePage', 'url': origin + RESUME,
+                  'mainEntity': person(profile, origin)}
+    tags = canonical(origin, RESUME) + social(origin, RESUME, title, headline or description(profile), profile, 'profile') + json_ld(structured)
+    return html.replace('</head>', tags + '</head>', 1)
+
+
+def mount_public_pages(app, get_portfolio, has_resume=lambda: False):
     @app.api_route(ABOUT, methods=['GET', 'HEAD'], include_in_schema=False)
     def about(request: Request):
         profile = get_portfolio()
@@ -184,7 +276,31 @@ def mount_public_pages(app, get_portfolio):
             paths.extend((ABOUT, RESTART_BENCHMARK))
             if case_study(profile):
                 paths.append(CASE_STUDY)
+            if has_resume():
+                paths.append(RESUME)
         urls = ''.join(f'<url><loc>{xml_escape(origin + path)}</loc></url>' for path in paths)
         return PlainTextResponse('<?xml version="1.0" encoding="UTF-8"?>'
                                  '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
                                  f'{urls}</urlset>', media_type='application/xml')
+
+
+def llms_about(profile):
+    """Who the site is about, ahead of the API index, for LLMs that read llms.txt first."""
+    if profile is None or not has_bio(profile):
+        return ''
+    text = f'# {profile.name}\n\n'
+    if byline := ' · '.join(field for field in (profile.role, profile.focus, profile.location) if field):
+        text += f'> {byline}\n\n'
+    if profile.summary:
+        text += profile.summary.strip() + '\n\n'
+    if profile.skills:
+        text += 'Expertise: ' + ', '.join(profile.skills[:20]) + '\n\n'
+    text += f'## About\n- [About {profile.name}]({ABOUT}): Biography, experience and writing.\n'
+    text += f'- [Resume]({RESUME}): Full HTML resume.\n'
+    if project := case_study(profile):
+        text += f'- [{project.title}]({CASE_STUDY}): {project.description}\n'
+    text += f'- [{RESTART_TITLE}]({RESTART_BENCHMARK}): An 18-trial Temporal benchmark for AI agent restarts.\n'
+    for url, label in ((profile.linkedin, 'LinkedIn'), (profile.github, 'GitHub'), (profile.x, 'X')):
+        if url:
+            text += f'- [{label}]({url})\n'
+    return text + '\n'

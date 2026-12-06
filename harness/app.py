@@ -164,7 +164,7 @@ def index(request: Request):
         html = html.replace(AGENT_NOTICE, '')
         return HTMLResponse(html, headers={'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'})
     if request.url.path == '/':
-        html = homepage_html(html, portfolio(), public_origin(request))
+        html = homepage_html(html, portfolio(), public_origin(request), resume_published())
     import json
     bootstrap = visitor_profile(request)
     payload = json.dumps(bootstrap).replace('<', '\\u003c')
@@ -219,11 +219,25 @@ def tool_catalog():
     return [{"name": t.name, "description": t.description} for t in plugins.tools({"mode": "public", "store": store})]
 
 
+def resume_published():
+    from .resume import resume_info
+    try:
+        return bool(resume_info(store.brain)['html_url'])
+    except (OSError, ValueError):
+        return False
+
+
 @app.get('/resume', include_in_schema=False)
-def html_resume():
+def html_resume(request: Request):
+    from .public_pages import has_bio, public_origin, resume_head
+    from .resume_data import load_resume_data
     from .resume_html import render_resume
     body=render_resume(store.brain)
     if body is None:raise HTTPException(404,'No HTML resume is published.')
+    profile=portfolio()
+    if has_bio(profile):
+        data=load_resume_data(store.brain)
+        body=resume_head(body, profile, public_origin(request), data.headline if data else '')
     return HTMLResponse(body,headers={'Cache-Control':'no-store'})
 
 
@@ -567,6 +581,6 @@ def cover_asset(ident: str):
 from .admin_mcp import mount_admin_mcp
 mount_admin_mcp(app, lambda: store)
 from .public_pages import mount_public_pages
-mount_public_pages(app, portfolio)
+mount_public_pages(app, portfolio, lambda: resume_published())
 from .agent_surfaces import mount_agent_surfaces
-mount_agent_surfaces(app, lambda: store)
+mount_agent_surfaces(app, lambda: store, portfolio)
