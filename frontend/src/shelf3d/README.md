@@ -146,9 +146,9 @@ touch phone viewport (tap out, tap open, turn, tap away, no page scroll under
 the book, no sideways overflow).
 
 Measured on an Apple M5 Pro in headless Chrome, 120 books, 1440 by 900 at 2x:
-nothing is drawn while idle; scrolling, opening, turning, riffling and returning
-hold 60 frames a second; taking a book out holds 60 after one frame of about
-65 ms at the click, when the canvas is resized to the window. At rest the scene
+nothing is drawn while idle; scrolling, taking out, opening, turning, riffling
+and returning hold 60 frames a second, apart from one frame of about 33 ms at
+the click that takes a book, when the canvas is resized to the window. At rest the scene
 is about 1450 draw calls and 220 thousand triangles, with an estimated 90 MB of
 GPU textures. The phone tier at 390 by 844 was measured on the same machine only;
 it has not been run on a phone.

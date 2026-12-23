@@ -12,15 +12,16 @@ export type BayUniforms = {
   uBayShape: {value: THREE.Vector2};      // x: gamma that stands in for bounced light, y: floor
   uBayPitch: {value: number};             // distance from one shelf to the next below it; the bounds above describe the top shelf
 };
-export type SlotUniform = {value: THREE.Vector4};   // free span x0..x1, slot front z, strength
+// free span x0..x1, slot front z, strength; `tops` is how high the neighbor on each side stands
+export type SlotUniform = {value: THREE.Vector4; tops: {value: THREE.Vector2}};
 
 export function bayUniforms(): BayUniforms {
   return {uBayMin: {value: new THREE.Vector3()}, uBayMax: {value: new THREE.Vector3()}, uBayShape: {value: new THREE.Vector2(.62, .035)}, uBayPitch: {value: 1000}};
 }
-export const openSlot = (): SlotUniform => ({value: new THREE.Vector4(-100, 100, 0, 0)});
+export const openSlot = (): SlotUniform => ({value: new THREE.Vector4(-100, 100, 0, 0), tops: {value: new THREE.Vector2(1e3, 1e3)}});
 
 const header = /* glsl */`
-uniform vec3 uBayMin; uniform vec3 uBayMax; uniform vec2 uBayShape; uniform float uBayPitch; uniform vec4 uSlot;
+uniform vec3 uBayMin; uniform vec3 uBayMax; uniform vec2 uBayShape; uniform float uBayPitch; uniform vec4 uSlot; uniform vec2 uSlotTop;
 varying vec3 vOccPosition; varying vec3 vOccNormal;
 // How far the shelf this fragment belongs to sits below the top one. A shelf board's upper face
 // belongs to the bay above it, its lower face to the bay beneath.
@@ -38,14 +39,16 @@ float shelfOcclusion() {
   if (uSlot.w > 0.0 && slotDepth > 0.0) {
     float d = max(slotDepth, 1e-4);
     float slot = (atan(max(p.x - uSlot.x, 0.0) / d) + atan(max(uSlot.y - p.x, 0.0) / d)) / PI;
-    visible *= mix(1.0, slot, uSlot.w * abs(normalize(vOccNormal).x));
+    // Above a shorter neighbor the side stands in the open bay again.
+    float nx = normalize(vOccNormal).x, clear = smoothstep(-.004, .03, p.y - (nx > 0.0 ? uSlotTop.y : uSlotTop.x));
+    visible *= mix(1.0, slot, uSlot.w * abs(nx) * (1.0 - .85 * clear));
   }
   return uBayShape.y + (1.0 - uBayShape.y) * pow(visible, uBayShape.x);
 }`;
 
 export function occlude<T extends THREE.Material>(material: T, bay: BayUniforms, slot: SlotUniform, extra?: (shader: THREE.WebGLProgramParametersWithUniforms) => void, key = '') {
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, bay, {uSlot: slot});
+    Object.assign(shader.uniforms, bay, {uSlot: slot, uSlotTop: slot.tops});
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vOccPosition; varying vec3 vOccNormal;')
       .replace('#include <project_vertex>', /* glsl */`#include <project_vertex>

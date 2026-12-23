@@ -173,7 +173,7 @@ export class ShelfScene {
     this.shelved = books.map((book, index) => {
       const spec = specs[index], placement = placements[index], rig = this.rigs.get(book.id) as BookRig, rest = restMatrix(spec, placement);
       if (rig) { rig.setSharp(false); rig.group.matrix.copy(rest); rig.group.matrixWorldNeedsUpdate = true; rig.group.userData.index = index; }
-      return {index, book, spec, rig, placement, rest, slotRest: new THREE.Vector4()};
+      return {index, book, spec, rig, placement, rest, slotRest: new THREE.Vector4(), slotTops: new THREE.Vector2(1e3, 1e3)};
     });
     rows.forEach((_, row) => this.updateSlots(row));
     Object.assign(this.frameInfo, {innerWidth, innerHeight: INNER_HEIGHT});
@@ -203,7 +203,9 @@ export class ShelfScene {
       const x0 = entry.placement.x - entry.spec.thickness / 2, x1 = entry.placement.x + entry.spec.thickness / 2;
       const freeLeft = left ? Math.max(left.placement.x + left.spec.thickness / 2, -half) : -half, freeRight = right ? Math.min(right.placement.x - right.spec.thickness / 2, half) : half;
       entry.slotRest.set(Math.min(x0, freeLeft), Math.max(x1, freeRight), Math.max(left ? left.placement.spineZ : -1, right ? right.placement.spineZ : -1), 1);
-      entry.rig?.slot.value.copy(entry.slotRest);
+      const top = (e?: Shelved) => e ? e.placement.base + e.spec.height * Math.cos(e.placement.lean) : -1e3;
+      entry.slotTops.set(top(left), top(right));
+      entry.rig?.slot.value.copy(entry.slotRest); entry.rig?.slot.tops.value.copy(entry.slotTops);
     });
   }
 
@@ -211,7 +213,7 @@ export class ShelfScene {
   private make(entry: Shelved) {
     const {book, spec} = entry, rig = new BookRig(book, spec, this.kit);
     rig.group.matrixAutoUpdate = false; rig.group.matrix.copy(entry.rest); rig.group.matrixWorldNeedsUpdate = true; rig.group.userData.index = entry.index;
-    rig.slot.value.copy(entry.slotRest);
+    rig.slot.value.copy(entry.slotRest); rig.slot.tops.value.copy(entry.slotTops);
     this.scene.add(rig.group); this.rigs.set(book.id, rig); entry.rig = rig;
     const changed = () => { this.dirty = true; this.invalidate(); };
     const cover = book.cover ? this.options.coverUrl(book) : null;
@@ -320,8 +322,10 @@ export class ShelfScene {
   private resize(w: number, h: number) {
     if (w === this.size.width && h === this.size.height) return;
     // A tall window is drawn a little less finely, never more pixels than a laptop GPU fills at 60 a second.
-    this.renderer.setPixelRatio(Math.min(this.options.pixelRatio ?? Math.min(devicePixelRatio, 2), Math.sqrt((this.low ? 2.4e6 : 5.6e6) / (w * h))));
-    this.renderer.setSize(w, h); this.size = {width: w, height: h};
+    // Size and pixel ratio are set together: each change to a WebGL canvas's width or height reallocates
+    // its drawing buffer, and setPixelRatio followed by setSize would do that four times.
+    this.renderer.setDrawingBufferSize(w, h, Math.min(this.options.pixelRatio ?? Math.min(devicePixelRatio, 2), Math.sqrt((this.low ? 2.4e6 : 5.6e6) / (w * h))));
+    Object.assign(this.renderer.domElement.style, {width: w + 'px', height: h + 'px'}); this.size = {width: w, height: h};
   }
   private setFull(full: boolean) { if (full !== this.full) { this.full = full; this.place(); this.options.onFull?.(full); } }
   setReducedMotion(reduced: boolean) { this.options.reducedMotion = reduced; this.handling.pace = reduced ? 40 : 1; if (reduced) this.handling.hover(-1); this.invalidate(); }

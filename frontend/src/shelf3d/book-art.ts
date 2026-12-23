@@ -187,29 +187,31 @@ export function drawBookArt(book: BookLike, spec: BookSpec, boardW: number, wrap
     const footFont = `${Math.round(Math.min(sw * .2, 3.3 * mm))}px ${sans}`;
     wrap.c.font = footFont;
     const across = !!name && wrap.c.measureText(name).width < sw * .8 && sw > 15 * mm;
-    if (across) { paint(wrap, ink, ctx => { ctx.font = footFont; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(name, cx, H * (style === 1 && !jacket ? .82 : .905)); }); if (!(style === 1 && !jacket)) bottom = Math.min(bottom, H * .86); }
+    if (across) { paint(wrap, ink, ctx => { ctx.font = footFont; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(name, cx, H * (style === 1 && !jacket ? .82 : .905 - .02 * ((spec.seed >>> 15) % 5) / 4)); }); if (!(style === 1 && !jacket)) bottom = Math.min(bottom, H * .86); }
     const titleFont = (size: number) => `${jacket && style % 2 ? '600 ' : ''}${Math.round(size)}px ${jacket && style % 2 ? sans : style === 3 ? text : serif}`;
     paint(wrap, ink, ctx => {
-      const room = bottom - top - (across || !name ? 0 : H * .2);
+      // A pasted label holds only the title; elsewhere a name set along the spine takes the foot.
+      const label = style === 1 && !jacket, room = bottom - top - (across || !name || label ? 0 : H * .2);
       let size = Math.min(sw * .56, 9 * mm), value = style === 3 && !jacket ? title.toUpperCase() : title;
       ctx.font = titleFont(size); ctx.textBaseline = 'middle';
-      // Two lines when a thick spine has a long title; otherwise shrink, then truncate.
-      const twoLines = sw > 30 * mm && ctx.measureText(value).width > room;
-      if (twoLines) {
-        size = Math.min(sw * .3, 7 * mm); ctx.font = titleFont(size);
-        const lines = wrapLines(ctx, value, room, 2);
-        ctx.translate(cx, top); ctx.rotate(Math.PI / 2);
-        lines.forEach((line, i) => ctx.fillText(line, 0, (lines.length === 1 ? 0 : (i ? 1 : -1) * size * .62)));
-      } else {
-        while (ctx.measureText(value).width > room && size > Math.max(2.6 * mm, sw * .3)) { size *= .94; ctx.font = titleFont(size); }
-        value = ellipsize(ctx, value, room);
-        const start = style === 1 && !jacket ? top + (room - ctx.measureText(value).width) / 2 : top;
-        ctx.translate(cx, start); ctx.rotate(Math.PI / 2); ctx.fillText(value, 0, 0);
-      }
+      const fits = () => ctx.measureText(value).width <= room;
+      const shrink = (floor: number) => { while (!fits() && size > floor) { size *= .94; ctx.font = titleFont(size); } };
+      // A long title is set smaller, then on two lines, then smaller still: a printed spine never
+      // trails off, so the title is cut short only when nothing else fits.
+      shrink(Math.max(2.6 * mm, sw * .3));
+      let lines = [value];
+      if (!fits() && sw > 15 * mm) {
+        size = Math.min(sw * .3, 7 * mm); ctx.font = titleFont(size); lines = wrapLines(ctx, value, room, 2);
+        while (lines.at(-1)!.endsWith('…') && size > 2.3 * mm) { size *= .94; ctx.font = titleFont(size); lines = wrapLines(ctx, value, room, 2); }
+      } else if (!fits()) { shrink(2.1 * mm); lines = [ellipsize(ctx, value, room)]; }
+      const longest = Math.max(...lines.map(line => ctx.measureText(line).width));
+      ctx.translate(cx, label ? top + (room - longest) / 2 : top); ctx.rotate(Math.PI / 2);
+      lines.forEach((line, i) => ctx.fillText(line, 0, lines.length === 1 ? 0 : (i ? 1 : -1) * size * .62));
     });
     if (!across && name) paint(wrap, ink, ctx => { ctx.font = `${Math.round(Math.min(sw * .34, 3.6 * mm))}px ${sans}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'right'; ctx.translate(cx, H * .9); ctx.rotate(Math.PI / 2); ctx.fillText(ellipsize(ctx, name, H * .17), 0, 0); });
     // A small device at the foot; an abstract mark, not a real imprint.
-    if (style === 3 || jacket) paint(wrap, ink, ctx => { const r = Math.min(sw * .16, 2.2 * mm), y = H * .955; ctx.lineWidth = Math.max(2, .35 * mm); ctx.beginPath(); if (spec.seed % 2) ctx.arc(cx, y, r, 0, Math.PI * 2); else { ctx.moveTo(cx, y - r); ctx.lineTo(cx + r, y); ctx.lineTo(cx, y + r); ctx.lineTo(cx - r, y); ctx.closePath(); } ctx.stroke(); });
+    // Not every spine carries one, and no two publishers put it at the same height.
+    if ((style === 3 || jacket) && (spec.seed >>> 7) % 4) paint(wrap, ink, ctx => { const r = Math.min(sw * .16, (1.5 + .9 * ((spec.seed >>> 9) % 5) / 4) * mm), y = H - Math.min((7 + 9 * ((spec.seed >>> 12) % 8) / 7) * mm, H * .1 - r - 3.5 * mm); ctx.lineWidth = Math.max(2, .35 * mm); ctx.beginPath(); if (spec.seed % 2) ctx.arc(cx, y, r, 0, Math.PI * 2); else { ctx.moveTo(cx, y - r); ctx.lineTo(cx + r, y); ctx.lineTo(cx, y + r); ctx.lineTo(cx - r, y); ctx.closePath(); } ctx.stroke(); });
     // Boards shelved for years: the head and the spine edges are a little sunned.
     if (!jacket) for (const surface of [wrap]) { const fade = surface.c.createLinearGradient(0, 0, 0, H); fade.addColorStop(0, 'rgba(255,240,205,.07)'); fade.addColorStop(.12, 'rgba(255,240,205,0)'); fade.addColorStop(.9, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,.1)'); surface.c.fillStyle = fade; surface.c.fillRect(0, 0, surface.color.width, H); }
   };

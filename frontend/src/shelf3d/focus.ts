@@ -36,8 +36,11 @@ export class Focus {
           float soft = softness(vUv);
           vec4 sum = texture2D(tColor, vUv); float weight = 1.0;
           if (soft > .004) {
+            // The spiral of samples is turned by a different angle at every pixel: the same spiral
+            // everywhere prints its own pattern over fine lettering.
+            float spin = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
             for (int i = 0; i < ${TAPS}; i++) {
-              float turn = float(i) * 2.39996323, reach = sqrt((float(i) + .5) / ${TAPS}.0) * soft * uRadius;
+              float turn = spin + float(i) * 2.39996323, reach = sqrt((float(i) + .5) / ${TAPS}.0) * soft * uRadius;
               vec2 at = vUv + vec2(cos(turn), sin(turn)) * reach * uTexel;
               // A sharp book in front never smears into the blur behind it.
               float w = smoothstep(.25, .6, softness(at) / soft);

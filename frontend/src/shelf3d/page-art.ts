@@ -25,13 +25,29 @@ function lines(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
   return y + lineHeight;
 }
 
+// The tooth of the paper: light and dark specks, drawn once and laid over every page as a fill.
+// Speck by speck on each page it was thousands of separate fills, enough to hold up the frames
+// in which a book's pages are prepared.
+let specks: HTMLCanvasElement | null = null;
+function tooth() {
+  if (specks) return specks;
+  specks = document.createElement('canvas'); specks.width = WIDTH; specks.height = 1536;
+  const c = specks.getContext('2d')!;
+  for (const [style, phase] of [['#ffffff1c', 0], ['#8a745a0a', 1]] as const) {
+    c.fillStyle = style; c.beginPath();
+    for (let i = phase; i < 2600; i += 2) c.rect((i * 137.503) % specks.width, (i * 71.871) % specks.height, 1.5, 1.5);
+    c.fill();
+  }
+  return specks;
+}
+
 // Paper with a little tooth and the shade that gathers in the gutter. `verso`
 // pages have the spine on their right.
 function sheet(spec: BookSpec, verso: boolean, width = WIDTH) {
   const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = Math.round(width * spec.pageH / spec.pageW);
   const c = canvas.getContext('2d')!;
   c.fillStyle = spec.paper; c.fillRect(0, 0, canvas.width, canvas.height);
-  for (let i = 0; i < 2600; i++) { c.fillStyle = i % 2 ? '#8a745a0a' : '#ffffff1c'; c.fillRect((i * 137.503) % canvas.width, (i * 71.871) % canvas.height, 1.5, 1.5); }
+  c.fillStyle = c.createPattern(tooth(), 'repeat')!; c.fillRect(0, 0, canvas.width, canvas.height);
   const shade = c.createLinearGradient(verso ? canvas.width : 0, 0, verso ? canvas.width * .62 : canvas.width * .38, 0);
   shade.addColorStop(0, '#2a1c0e8c'); shade.addColorStop(.07, '#3b2a1658'); shade.addColorStop(.3, '#5a44261e'); shade.addColorStop(1, '#5a442600');
   c.fillStyle = shade; c.fillRect(0, 0, canvas.width, canvas.height);
@@ -94,13 +110,16 @@ function filler(spec: BookSpec, verso: boolean, seed: number) {
   const {canvas, c} = sheet(spec, verso, 768);
   let state = seed >>> 0; const random = () => (state = (Math.imul(1664525, state) + 1013904223) >>> 0) / 4294967296;
   const left = verso ? 84 : 104, width = 580, top = 112, bottom = canvas.height - 128;
-  c.filter = 'blur(.9px)'; c.fillStyle = '#3f372c5c';
+  // The strokes are drawn sharp on a layer of their own and softened in one pass. With the blur set
+  // on the page itself every stroke was filtered separately, several hundred times a page.
+  const layer = document.createElement('canvas'); layer.width = canvas.width; layer.height = canvas.height;
+  const strokes = layer.getContext('2d')!; strokes.fillStyle = '#3f372c5c';
   for (let y = top; y < bottom; y += 15) {
     const last = random() < .1, end = left + (last ? .2 + .6 * random() : 1) * width;
-    for (let x = left + (random() < .1 ? 22 : 0); x < end - 8;) { const word = Math.min(end - x, 10 + 46 * random() * random()); c.fillRect(x, y, word, 3.4); x += word + 6.5; }
+    for (let x = left + (random() < .1 ? 22 : 0); x < end - 8;) { const word = Math.min(end - x, 10 + 46 * random() * random()); strokes.fillRect(x, y, word, 3.4); x += word + 6.5; }
     if (last) y += 6;
   }
-  c.filter = 'none';
+  c.filter = 'blur(.9px)'; c.drawImage(layer, 0, 0); c.filter = 'none';
   return canvas;
 }
 

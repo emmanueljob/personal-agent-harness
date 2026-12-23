@@ -14,7 +14,7 @@ import {pageSet} from './page-art';
 // one number, `pull`, and a second number blends between the two paths, so a
 // change of mind part-way never produces a jump.
 
-export type Shelved = {index: number; book: BookLike; spec: BookSpec; rig: BookRig; placement: Placement; rest: THREE.Matrix4; slotRest: THREE.Vector4};
+export type Shelved = {index: number; book: BookLike; spec: BookSpec; rig: BookRig; placement: Placement; rest: THREE.Matrix4; slotRest: THREE.Vector4; slotTops: THREE.Vector2};
 // The view a held book is presented in: the eye, and the part of the shelf plane the reader can see.
 // `across` and `lift` say where the middle of that part lies, right of and below the eye.
 export type Frame = {eyeY: number; lift: number; across: number; distance: number; halfHeight: number; aspect: number; innerWidth: number; innerHeight: number};

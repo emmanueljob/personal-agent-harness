@@ -179,6 +179,7 @@ export class BookRig {
   readonly group = new THREE.Group();
   readonly body = new THREE.Group();
   readonly slot: SlotUniform = openSlot();
+  private covers: THREE.MeshPhysicalMaterial[] = []; private relief = .6;
   readonly section: Section = newSection();
   readonly stations: Float32Array;
   readonly art: BookArt;
@@ -219,6 +220,7 @@ export class BookRig {
       }));
     };
     const frontMaterial = cover(art.front, boardW), backMaterial = cover(art.back, boardW), wrapMaterial = cover(art.wrap, wrapLength);
+    this.covers = [frontMaterial, backMaterial, wrapMaterial]; this.relief = cloth ? .6 : .12; for (const m of this.covers) m.normalScale.setScalar(this.relief * .4);
     const edgeMaterial = keep(new THREE.MeshStandardMaterial({color: spec.color, roughness: cloth ? .92 : .5}));
     const tooth = (w: number, h: number) => { const t = repeated(kit.paper.normalMap, w / paperTile, h / paperTile); this.textures.push(t); return t; };
     const pastedown = this.pastedown = keep(new THREE.MeshStandardMaterial({color: spec.endpaper, roughness: .9, normalMap: tooth(boardW, height), normalScale: new THREE.Vector2(.25, .25)}));
@@ -279,11 +281,15 @@ export class BookRig {
     c.fillStyle = this.spec.kind === 'cloth' ? this.spec.color : this.art.base; c.fillRect(0, 0, canvas.width, canvas.height);
     c.save(); c.beginPath(); c.rect(rim, rim, canvas.width - 2 * rim, canvas.height - 2 * rim); c.clip();
     c.fillStyle = this.spec.color; c.fillRect(0, 0, canvas.width, canvas.height); c.fillStyle = '#110d0b50'; c.fillRect(0, 0, canvas.width, canvas.height);
-    c.strokeStyle = '#edcf9040'; c.lineWidth = 1;
-    for (let row = -1; row * 47 < canvas.height + 47; row++) for (let col = -1; col * 66 < canvas.width + 66; col++) {
+    // The pattern repeats every 66 by 94 pixels, so one tile is drawn and laid as a fill: a full sheet
+    // stroked arc by arc is over a thousand paths, enough to hold up a frame as the book arrives.
+    const tile = document.createElement('canvas'); tile.width = 66; tile.height = 94;
+    const t = tile.getContext('2d')!; t.strokeStyle = '#edcf9040'; t.lineWidth = 1;
+    for (let row = -1; row <= 3; row++) for (let col = -1; col <= 2; col++) {
       const x = col * 66 + (row % 2) * 33, y = row * 47;
-      for (let r = 4; r <= 33; r += 4) { c.beginPath(); c.arc(x, y, r, Math.PI, 2 * Math.PI); c.stroke(); }
+      for (let r = 4; r <= 33; r += 4) { t.beginPath(); t.arc(x, y, r, Math.PI, 2 * Math.PI); t.stroke(); }
     }
+    c.fillStyle = c.createPattern(tile, 'repeat')!; c.fillRect(0, 0, canvas.width, canvas.height);
     c.restore();
     this.endpaper = new THREE.CanvasTexture(canvas); this.endpaper.colorSpace = THREE.SRGBColorSpace; this.endpaper.anisotropy = this.kit.anisotropy;
     this.pastedown.map = this.endpaper; this.pastedown.color.set('#ffffff');
@@ -330,7 +336,9 @@ export class BookRig {
     this.picture(url, image => { this.art.setSpine(image, corners); this.refreshArt(); onChange(); });
   }
   // Full-size cover art for a book that is about to be handled; back to small once it is shelved again.
-  setSharp(sharp: boolean) { if (sharp === this.sharp) return; this.sharp = sharp; this.art.setSharp(sharp); this.refreshArt(); }
+  // In the hand the art is redrawn at full size and the weave stands at full relief; at shelf distance the
+  // weave is finer than a pixel and would only shimmer.
+  setSharp(sharp: boolean) { if (sharp === this.sharp) return; this.sharp = sharp; this.art.setSharp(sharp); this.refreshArt(); for (const m of this.covers) m.normalScale.setScalar(this.relief * (sharp ? 1 : .4)); }
   private sharp = false;
 
   dispose() {
