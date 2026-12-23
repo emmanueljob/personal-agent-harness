@@ -10,24 +10,28 @@ import * as THREE from 'three';
 export type BayUniforms = {
   uBayMin: {value: THREE.Vector3}; uBayMax: {value: THREE.Vector3};
   uBayShape: {value: THREE.Vector2};      // x: gamma that stands in for bounced light, y: floor
+  uBayPitch: {value: number};             // distance from one shelf to the next below it; the bounds above describe the top shelf
 };
 export type SlotUniform = {value: THREE.Vector4};   // free span x0..x1, slot front z, strength
 
 export function bayUniforms(): BayUniforms {
-  return {uBayMin: {value: new THREE.Vector3()}, uBayMax: {value: new THREE.Vector3()}, uBayShape: {value: new THREE.Vector2(.62, .035)}};
+  return {uBayMin: {value: new THREE.Vector3()}, uBayMax: {value: new THREE.Vector3()}, uBayShape: {value: new THREE.Vector2(.62, .035)}, uBayPitch: {value: 1000}};
 }
 export const openSlot = (): SlotUniform => ({value: new THREE.Vector4(-100, 100, 0, 0)});
 
 const header = /* glsl */`
-uniform vec3 uBayMin; uniform vec3 uBayMax; uniform vec2 uBayShape; uniform vec4 uSlot;
+uniform vec3 uBayMin; uniform vec3 uBayMax; uniform vec2 uBayShape; uniform float uBayPitch; uniform vec4 uSlot;
 varying vec3 vOccPosition; varying vec3 vOccNormal;
+// How far the shelf this fragment belongs to sits below the top one. A shelf board's upper face
+// belongs to the bay above it, its lower face to the bay beneath.
+float bayDrop() { return floor((vOccPosition.y - uBayMin.y + .011) / uBayPitch) * uBayPitch; }
 float shelfOcclusion() {
   vec3 p = vOccPosition; float visible = 1.0;
-  float depth = uBayMax.z - p.z;
-  if (depth > 0.0 && p.x > uBayMin.x - .002 && p.x < uBayMax.x + .002 && p.y > uBayMin.y - .002 && p.y < uBayMax.y + .002) {
+  float depth = uBayMax.z - p.z, drop = bayDrop(), low = uBayMin.y + drop, high = uBayMax.y + drop;
+  if (depth > 0.0 && p.x > uBayMin.x - .002 && p.x < uBayMax.x + .002 && p.y > low - .002 && p.y < high + .002) {
     float d = max(depth, 1e-4);
     float across = (atan(max(p.x - uBayMin.x, 0.0) / d) + atan(max(uBayMax.x - p.x, 0.0) / d)) / PI;
-    float upright = (atan(max(p.y - uBayMin.y, 0.0) / d) + atan(max(uBayMax.y - p.y, 0.0) / d)) / PI;
+    float upright = (atan(max(p.y - low, 0.0) / d) + atan(max(high - p.y, 0.0) / d)) / PI;
     visible = across * upright;
   }
   float slotDepth = uSlot.z - p.z;
@@ -52,7 +56,7 @@ export function occlude<T extends THREE.Material>(material: T, bay: BayUniforms,
       .replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
         float shelfAo = shelfOcclusion();
         // Where a standing book meets the shelf the light dies in a tight line.
-        float foot = mix(1.0, .4 + .6 * smoothstep(0.0, .006, vOccPosition.y - uBayMin.y), uSlot.w);
+        float foot = mix(1.0, .4 + .6 * smoothstep(0.0, .006, vOccPosition.y - uBayMin.y - bayDrop()), uSlot.w);
         reflectedLight.directDiffuse *= foot;
         reflectedLight.indirectDiffuse *= shelfAo * foot;
         reflectedLight.indirectSpecular *= shelfAo;

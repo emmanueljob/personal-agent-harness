@@ -15,7 +15,9 @@ import {pageSet} from './page-art';
 // change of mind part-way never produces a jump.
 
 export type Shelved = {index: number; book: BookLike; spec: BookSpec; rig: BookRig; placement: Placement; rest: THREE.Matrix4; slotRest: THREE.Vector4};
-export type Frame = {eyeY: number; lift: number; distance: number; halfHeight: number; aspect: number; innerWidth: number; innerHeight: number};
+// The view a held book is presented in: the eye, and the part of the shelf plane the reader can see.
+// `across` and `lift` say where the middle of that part lies, right of and below the eye.
+export type Frame = {eyeY: number; lift: number; across: number; distance: number; halfHeight: number; aspect: number; innerWidth: number; innerHeight: number};
 export type Stage = 'shelf' | 'held' | 'open';
 
 const HOVER = .075, STEP = 1 / 120, POOL = 10, OPEN = 2.88;
@@ -68,14 +70,16 @@ export class Handling {
     if (m) return m;
     const entry = this.shelved[index], {spec, placement} = entry, restPosition = new THREE.Vector3(), restTurn = new THREE.Quaternion();
     entry.rest.decompose(restPosition, restTurn, scratch);
-    const left = this.shelved[index - 1], right = this.shelved[index + 1];
+    // Neighbors are the books beside it on the same shelf.
+    const beside = (e?: Shelved) => e && e.placement.row === placement.row ? e : undefined;
+    const left = beside(this.shelved[index - 1]), right = beside(this.shelved[index + 1]);
     const proud = Math.max(left ? left.placement.spineZ : -1, right ? right.placement.spineZ : -1, placement.spineZ);
     let tipMax = .2;
     while (tipMax > .05 && spec.height * Math.cos(tipMax) + spec.depth * Math.sin(tipMax) > this.frame.innerHeight - .004) tipMax -= .02;
     // The thinner upright neighbor loses its support and leans into the gap.
     const neighbors: Neighbor[] = [];
     const upright = (e?: Shelved) => !!e && e.placement.lean === 0;
-    const faller = placement.lean !== 0 ? null : upright(left) && upright(right) ? (left.spec.thickness < right.spec.thickness ? left : right) : upright(right) ? right : upright(left) ? left : null;
+    const faller = placement.lean !== 0 ? null : upright(left) && upright(right) ? (left!.spec.thickness < right!.spec.thickness ? left! : right!) : upright(right) ? right! : upright(left) ? left! : null;
     for (const [nb, side] of [[left, -1], [right, 1]] as const) {
       if (!nb) continue;
       const other = side < 0 ? right : left, gap = spec.thickness - .0006;
@@ -193,8 +197,11 @@ export class Handling {
 
   // ----- simulation -----
   private residue = 0;
+  // Above 1 the same motion plays faster. Reduced motion uses a pace so high that a book is
+  // simply there in the hand, or back on the shelf, a frame or two later.
+  pace = 1;
   advance(seconds: number) {
-    this.residue += Math.min(seconds, .25);
+    this.residue += Math.min(seconds, .25) * this.pace;
     let moved = false;
     while (this.residue >= STEP) { this.residue -= STEP; this.step(STEP); moved = true; }
     if (moved) this.apply();
@@ -321,7 +328,7 @@ export class Handling {
     heldTurn.copy(closedTurn).slerp(openTurn, open);
     // Closed, the cover is centered; open, the gutter is.
     scratch.set(-.1 * spec.blockT - rig.center.x, 0, -rig.center.z).multiplyScalar(open).applyQuaternion(heldTurn);
-    heldPosition.set(0, f.eyeY - f.lift * d / f.distance - .004 * (1 - open), f.distance - d).sub(scratch);
+    heldPosition.set(f.across * d / f.distance, f.eyeY - f.lift * d / f.distance - .004 * (1 - open), f.distance - d).sub(scratch);
   }
 
   private path(m: Motion, returning: boolean, outPosition: THREE.Vector3, outTurn: THREE.Quaternion) {
@@ -339,8 +346,8 @@ export class Handling {
     }
     // Tip about the foot of the spine, where the book's weight rests as its head comes out.
     tipTurn.setFromAxisAngle(X, tip);
-    outPosition.copy(m.restPosition); outPosition.z -= placement.spineZ;
-    outPosition.applyQuaternion(tipTurn); outPosition.z += placement.spineZ + z; outPosition.y += y;
+    outPosition.copy(m.restPosition); outPosition.z -= placement.spineZ; outPosition.y -= placement.base;
+    outPosition.applyQuaternion(tipTurn); outPosition.z += placement.spineZ + z; outPosition.y += placement.base + y;
     outTurn.copy(tipTurn).multiply(m.restTurn);
     if (carry > 0) {
       const lift = Math.sin(Math.PI * clamp01(carry));
@@ -368,7 +375,7 @@ export class Handling {
         if (other && other !== m) continue;
         const e = n.entry, pivot = e.placement.x - n.side * e.spec.thickness / 2;
         matrix.copy(e.rest);
-        if (n.lean) matrix.premultiply(shift.makeTranslation(-pivot, 0, 0)).premultiply(tipMatrix.makeRotationZ(n.side * n.lean)).premultiply(shift.makeTranslation(pivot, 0, 0));
+        if (n.lean) matrix.premultiply(shift.makeTranslation(-pivot, -e.placement.base, 0)).premultiply(tipMatrix.makeRotationZ(n.side * n.lean)).premultiply(shift.makeTranslation(pivot, e.placement.base, 0));
         matrix.premultiply(shift.makeTranslation(0, 0, n.drag));
         e.rig.group.matrix.copy(matrix); e.rig.group.matrixWorldNeedsUpdate = true;
         e.rig.slot.value.copy(e.slotRest);

@@ -6,6 +6,8 @@ import {bindingColor} from '../book-binding';
 export type BookLike = {
   id: string; title: string; author: string; cover?: string; sample?: boolean;
   source?: string; status?: string; category?: string; comment?: string; comment_source?: string; recommendation?: string; note_tags?: string[];
+  // A photograph of the real spine and the four corners of the spine within it: top left, top right, bottom right, bottom left.
+  spine?: {url: string; source?: string; width: number; height: number; points: [number, number][]} | null;
 };
 export type BookSpec = {
   id: string; seed: number;
@@ -45,7 +47,10 @@ export function bookSpec(book: BookLike): BookSpec {
   const pageH = format < .2 ? range(.172, .19) : format < .84 ? range(.198, .232) : range(.236, .258);
   const aspect = format < .2 ? range(.62, .66) : format < .84 ? range(.64, .69) : range(.68, .74);
   const pageW = pageH * aspect;
-  const blockT = .011 + Math.pow(random(), 1.5) * .034;
+  const drawn = .011 + Math.pow(random(), 1.5) * .034, corners = book.spine?.points;
+  // A photographed spine keeps its proportions: the book is as thick as the photograph shows it.
+  const span = (i: number, j: number) => Math.hypot(corners![i][0] - corners![j][0], corners![i][1] - corners![j][1]);
+  const blockT = corners?.length === 4 ? Math.min(.05, Math.max(.009, (pageH + .006) * (span(0, 1) + span(2, 3)) / Math.max(1, span(0, 3) + span(1, 2)) - .0055)) : drawn;
   const kind = book.cover ? 'jacket' : 'cloth';
   const rounded = random() < (kind === 'cloth' ? .65 : .45);
   const round = rounded ? range(.22, .42) : 0;

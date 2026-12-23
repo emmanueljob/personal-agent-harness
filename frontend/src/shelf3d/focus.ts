@@ -16,7 +16,7 @@ export class Focus {
   constructor(private renderer: THREE.WebGLRenderer) {
     this.target = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1)});
     this.material = new THREE.ShaderMaterial({
-      depthTest: false, depthWrite: false,
+      depthTest: false, depthWrite: false, transparent: true, blending: THREE.NoBlending,
       uniforms: {
         tColor: {value: this.target.texture}, tDepth: {value: this.target.depthTexture}, uTexel: {value: new THREE.Vector2()},
         uNear: {value: .05}, uFar: {value: 30}, uFocus: {value: 1}, uAmount: {value: 0}, uRadius: {value: 12},
@@ -34,19 +34,23 @@ export class Focus {
         }
         void main() {
           float soft = softness(vUv);
-          vec3 sum = texture2D(tColor, vUv).rgb; float weight = 1.0;
+          vec4 sum = texture2D(tColor, vUv); float weight = 1.0;
           if (soft > .004) {
             for (int i = 0; i < ${TAPS}; i++) {
               float turn = float(i) * 2.39996323, reach = sqrt((float(i) + .5) / ${TAPS}.0) * soft * uRadius;
               vec2 at = vUv + vec2(cos(turn), sin(turn)) * reach * uTexel;
               // A sharp book in front never smears into the blur behind it.
               float w = smoothstep(.25, .6, softness(at) / soft);
-              sum += texture2D(tColor, at).rgb * w; weight += w;
+              sum += texture2D(tColor, at) * w; weight += w;
             }
           }
-          gl_FragColor = vec4(sum / weight * (1.0 - .2 * soft), 1.0);
+          // The page shows through wherever the scene left the canvas clear, so alpha is carried
+          // along (premultiplied) and the color is graded on its own.
+          sum /= weight;
+          gl_FragColor = vec4(sum.rgb / max(sum.a, 1e-4) * (1.0 - .2 * soft), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
+          gl_FragColor = vec4(gl_FragColor.rgb * sum.a, sum.a);
         }`,
     });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material); quad.frustumCulled = false; this.scene.add(quad);

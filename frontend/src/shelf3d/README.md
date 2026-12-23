@@ -1,41 +1,87 @@
-# 3D bookshelf (vertical slice)
+# 3D bookshelf
 
 One WebGL scene holds the bookcase, every book and the book in hand. The same
 object stands on the shelf, is carried out, opens, has its pages turned and goes
 back; nothing is swapped or cross-faded.
 
-This is a slice for review: one bay, twelve books. It is not wired into the
-site yet. `bookshelf.tsx`, `book-scene3d.tsx` and the owner's `ShelfStudio` are
-untouched.
+The spines view of the public bookshelf (`bookshelf.tsx`) mounts it through
+`shelf-stage.tsx`. The covers view, the owner's `ShelfStudio` and the earlier
+reader (`book-scene3d.tsx`) are unchanged; the earlier DOM shelf and reader
+remain as the fallback when WebGL is unavailable or its context is lost.
 
 ## Running it
 
-`npm run dev` in `frontend`, then open `/shelf-lab.html`. The lab uses synthetic
-books only (`dev/synthetic-books.ts`) and is not part of the production build:
-Vite bundles `index.html` alone.
+`npm run dev` in `frontend`. The site's bookshelf section shows the shelf with
+whatever the API returns. `/shelf-lab.html` shows it on its own with synthetic
+books only (`dev/synthetic-books.ts`); the lab is not part of the production
+build, which bundles `index.html` alone.
 
 - Hover a book: it tips out a little. Click: it is taken out. Click it again: it
   opens. Drag a page, or click it, to turn. Click away, or press Escape, to close
   and put it back. Arrow keys turn to the next or previous printed spread.
-- `?n=12` sets the number of books, `?manual` hands the clock to
+- Lab switches: `?n=120` sets the number of books, `?low` forces the phone
+  quality tier, `?reduced` forces reduced motion, `?manual` hands the clock to
   `window.shelf.advance(seconds)` for exact-interval captures.
 
 ## Modules
 
 | File | What it owns |
 | --- | --- |
+| `shelf-stage.tsx`, `shelf-stage.css` | The React mount: focusable buttons over the books, the dialog around a book in hand, events, fallbacks |
+| `shelf-scene.ts` | Renderer, lights, camera, shelf layout, row loading, pointer input, render on demand |
+| `handling.ts` | Taking out, putting back, opening, turning: simulation and state |
+| `bookcase.ts` | The walnut case, its shelves, and where each book stands |
 | `book-spec.ts` | Size and binding of each volume, derived from its id |
 | `book-kinematics.ts` | Cross-section of a case-bound book: sewn spine, boards, page curves |
 | `book-art.ts` | Cover, spine and jacket artwork (color and roughness/metal layers) |
 | `book-rig.ts` | The meshes of one book, re-solved whenever it opens or a page moves |
 | `leaf.ts` | A loose leaf in flight between the two stacks |
 | `page-art.ts` | The four printed pages and the unreadable filler leaves |
-| `handling.ts` | Taking out, putting back, opening, turning: simulation and state |
-| `bookcase.ts` | The walnut bay and where each book stands |
-| `occlusion.ts` | Ambient light reaching into the bay and between books |
+| `occlusion.ts` | Ambient light reaching into each shelf and between books |
 | `pbr-textures.ts` | Procedural walnut, book cloth, paper and page-edge maps |
 | `focus.ts` | Depth of field while a book is in the hand; skipped while all books are shelved |
-| `shelf-scene.ts` | Renderer, lights, camera, pointer input, render on demand |
+
+## On the page
+
+Layout. Books are dealt onto shelves a fixed width apart, as many shelves as the
+list needs, and the stage element is given the height of the whole case so the
+page scrolls natively. One meter is 1100 CSS pixels (990 on narrow screens).
+
+One canvas for any number of books. The canvas covers the visible part of the
+stage plus a margin and moves only when scrolling nears its edge. The camera
+uses an off-axis frustum that maps stage pixels onto the plane of the spines,
+so the shelf stays registered with the page while the eye stays level with the
+middle of the window: upper shelves are seen from below, lower ones from above.
+Rows near the window get their books built a few milliseconds at a time; rows
+far from it are released. With 400 books on 15 shelves about 110 are live.
+
+In the hand. Taking a book moves the same canvas into a modal `<dialog>` that
+fills the window, so the book can leave the case, the page behind cannot be
+scrolled or reached, and focus is held. When the book is back and at rest the
+canvas returns to the page. The key light's shadow map is cached and redrawn
+only when something moves.
+
+Access. Every book has a real `<button>` laid over it (`Inspect <title> by
+<author>`). Focus tips the book as hover does; Enter takes it; focus moves to
+the action button; Arrow keys turn spreads; Escape returns the book and focus
+goes back to its button. `Read text` shows the notes as ordinary text, and the
+same text is always present for screen readers. Search, category filters and
+the covers view are the page's own and unchanged. `portfolio:open-book` is
+answered with `portfolio:book-opened`, including the refusal for an unknown id.
+
+Fallbacks. If WebGL cannot start, or the context is lost, `onUnavailable`
+switches the page back to the DOM shelf and the earlier reader. Leaving the
+section, an empty search and unmounting dispose every geometry, texture and
+render target and drop the context.
+
+Quality tiers. Phones and machines with four cores or fewer get the low tier:
+fewer pixels (2.4 against 5.6 million), a smaller shadow map, lower anisotropy
+and no depth of field; a dark veil over the case stands in for it. Shelved books
+keep small canvases (spine at 0.65 scale, boards at a quarter, roughness layers
+at half of those) and are redrawn at full size when pointed at or taken.
+
+Reduced motion. Every motion runs at forty times its pace, so a book or page
+is in its end position almost at once, and hover does not tip a book.
 
 ## What a real shelf and a real book do (the cues this is built against)
 
@@ -86,17 +132,33 @@ Opening and turning
 
 ## How it was checked
 
-Frames are captured at fixed intervals from the lab with a manual clock and laid
-out as contact sheets. A separate reviewer that sees only those images and the
-cue list above, never the code, lists what still reads as computer-generated;
-the list is worked through and the frames captured again.
+Motion. Frames are captured at fixed intervals from the lab with a manual clock
+and laid out as contact sheets. A separate reviewer that sees only images, never
+the code, lists what still reads as computer-generated; the list is worked
+through and the frames captured again.
+
+Behavior. A headless-Chrome script drives the real page against a mocked API
+with 120 synthetic books and asserts: a named button per book; search, empty
+state and category filter; the keyboard path out, open, turn, back, with focus
+return; the agent events; `Read text`; `Ask`; release on leaving and rebuild on
+return; the covers view; forced context loss; no WebGL; reduced motion; and a
+touch phone viewport (tap out, tap open, turn, tap away, no page scroll under
+the book, no sideways overflow).
+
+Measured on an Apple M5 Pro in headless Chrome, 120 books, 1440 by 900 at 2x:
+nothing is drawn while idle; scrolling, opening, turning, riffling and returning
+hold 60 frames a second; taking a book out holds 60 after one frame of about
+65 ms at the click, when the canvas is resized to the window. At rest the scene
+is about 1450 draw calls and 220 thousand triangles, with an estimated 90 MB of
+GPU textures. The phone tier at 390 by 844 was measured on the same machine only;
+it has not been run on a phone.
 
 ## Assets and provenance
 
 Nothing was downloaded. All textures are generated at runtime
 (`pbr-textures.ts`, `book-art.ts`, `page-art.ts`); the bay is built in code;
-fonts are the `@fontsource` packages the site already ships. The slice adds no
-image, model or texture files to the repository. Blender was not used.
+fonts are `@fontsource` packages already in the project's dependencies. No
+image, model or texture files are added to the repository. Blender was not used.
 
 Page content is the title page, reading notes, library record and colophon the
 existing reader shows, drawn from the same catalog fields. Other leaves carry
@@ -110,5 +172,10 @@ generated.
   on exactly the same shape as the visible page with no second shader to keep in
   step. It can move to the GPU later if profiling on phones asks for it.
 - The bookcase is procedural (no baked Blender scene), so no baked light exists
-  that could hold stale book shadows. Ambient light inside the bay is an
+  that could hold stale book shadows. Ambient light inside each shelf is an
   analytic term per fragment that responds when a book leaves.
+- Books are separate meshes, not instanced, and their art is drawn to canvases,
+  not packed into atlases or KTX2: each book has its own size, rounding and
+  artwork, and only the rows near the window exist at any time.
+- The shelf no longer stands one book of each row face-out, and the brass
+  range labels of the DOM shelf are not reproduced.

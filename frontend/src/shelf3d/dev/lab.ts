@@ -9,7 +9,7 @@ import {ShelfScene} from '../shelf-scene';
 import {syntheticBooks, syntheticCoverSvg} from './synthetic-books';
 
 const params = new URLSearchParams(location.search);
-const books = syntheticBooks(Number(params.get('n') ?? 12));
+const books = syntheticBooks(Number(params.get('n') ?? 120));
 const host = document.getElementById('stage')!;
 
 async function start() {
@@ -19,6 +19,9 @@ async function start() {
     coverUrl: book => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(syntheticCoverSvg(book)),
     manualClock: params.has('manual'),
     pixelRatio: params.has('dpr') ? Number(params.get('dpr')) : undefined,
+    reducedMotion: params.has('reduced') || matchMedia('(prefers-reduced-motion: reduce)').matches,
+    quality: params.has('low') ? 'low' : 'high',
+    pickOnShelf: true,
   });
   Object.assign(window, {shelf: scene});
   const controls = document.getElementById('controls')!;

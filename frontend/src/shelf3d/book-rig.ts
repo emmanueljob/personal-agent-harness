@@ -32,6 +32,8 @@ function boardGeometry(width: number, height: number, thickness: number) {
     const u = position.getX(i) / width + .5;
     uv.setXY(i, side === 4 ? u : 1 - u, position.getY(i) / height + .5);
   }
+  // The four edges share one material, so they go out in a single draw.
+  geometry.clearGroups(); geometry.addGroup(0, 4 * perSide, 0); geometry.addGroup(4 * perSide, perSide, 1); geometry.addGroup(5 * perSide, perSide, 2);
   geometry.translate(width / 2, 0, thickness / 2);
   return geometry;
 }
@@ -203,7 +205,7 @@ export class BookRig {
 
     const run = this.section.profileLength, wrapLength = run[this.section.profileCount - 1];
     const art = this.art = drawBookArt(book, spec, boardW, wrapLength, this.section.spineRange);
-    const canvasTexture = (canvas: HTMLCanvasElement, srgb: boolean) => { const t = new THREE.CanvasTexture(canvas); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = kit.anisotropy; this.textures.push(t); return t; };
+    const canvasTexture = (canvas: HTMLCanvasElement, srgb: boolean) => { const t = new THREE.CanvasTexture(canvas); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = kit.anisotropy; t.userData.size = canvas.width + 'x' + canvas.height; this.textures.push(t); return t; };
     const keep = <T extends THREE.Material>(m: T) => { this.materials.push(m); return occlude(m, kit.bay, this.slot); };
     const cloth = spec.kind === 'cloth';
     const cover = (layer: {color: HTMLCanvasElement; orm: HTMLCanvasElement}, w: number) => {
@@ -236,9 +238,9 @@ export class BookRig {
       const m = new THREE.Mesh(geometry, material); m.castShadow = true; m.receiveShadow = true; parent.add(m); this.geometries.push(geometry); return m;
     };
     // Board faces: +x, -x, +y, -y, +z, -z. The back board's outside is -z.
-    const back = mesh(boardGeometry(boardW, height, b), [edgeMaterial, edgeMaterial, edgeMaterial, edgeMaterial, pastedown, backMaterial]);
+    const back = mesh(boardGeometry(boardW, height, b), [edgeMaterial, pastedown, backMaterial]);
     back.position.set(joint, 0, -b);
-    mesh(boardGeometry(boardW, height, b), [edgeMaterial, edgeMaterial, edgeMaterial, edgeMaterial, frontMaterial, pastedown], this.frontHinge);
+    mesh(boardGeometry(boardW, height, b), [edgeMaterial, frontMaterial, pastedown], this.frontHinge);
     this.body.add(this.frontHinge);
     this.rightMesh = mesh(this.rightStack.geometry, [this.pageMaterial, cut, lining]);
     this.leftMesh = mesh(this.leftStack.geometry, [this.facingMaterial, cut, lining]);
@@ -308,16 +310,28 @@ export class BookRig {
     this.pages?.dispose(); this.pages = null;
   }
 
-  loadCover(url: string, onChange: () => void) {
+  // Canvases were redrawn, some at a new size: a texture whose size changed is released first, since its storage is fixed.
+  private refreshArt() {
+    for (const texture of this.textures) if (texture instanceof THREE.CanvasTexture) {
+      const canvas = texture.image as HTMLCanvasElement, size = canvas.width + 'x' + canvas.height;
+      if (texture.userData.size && texture.userData.size !== size) texture.dispose();
+      texture.userData.size = size; texture.needsUpdate = true;
+    }
+  }
+  private picture(url: string, done: (image: HTMLImageElement) => void) {
     const image = new Image(); image.crossOrigin = 'anonymous'; image.decoding = 'async';
-    image.onload = () => {
-      if (!this.materials.length) return;
-      this.art.setCover(image);
-      for (const texture of this.textures) if (texture instanceof THREE.CanvasTexture) texture.needsUpdate = true;
-      this.setEdgeColor(this.art.base); onChange();
-    };
+    image.onload = () => { if (this.materials.length) done(image); };
     image.src = url;
   }
+  loadCover(url: string, onChange: () => void) {
+    this.picture(url, image => { this.art.setCover(image); this.refreshArt(); this.setEdgeColor(this.art.base); onChange(); });
+  }
+  loadSpine(url: string, corners: [number, number][], onChange: () => void) {
+    this.picture(url, image => { this.art.setSpine(image, corners); this.refreshArt(); onChange(); });
+  }
+  // Full-size cover art for a book that is about to be handled; back to small once it is shelved again.
+  setSharp(sharp: boolean) { if (sharp === this.sharp) return; this.sharp = sharp; this.art.setSharp(sharp); this.refreshArt(); }
+  private sharp = false;
 
   dispose() {
     this.endReading();

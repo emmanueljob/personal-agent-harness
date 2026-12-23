@@ -1,0 +1,72 @@
+@import '@fontsource/instrument-serif/latin-400.css';
+@import '@fontsource-variable/manrope';
+
+/* The case hangs on the page itself: the canvas is clear around it. */
+.shelf3d { position: relative; margin-top: 20px; }
+.shelf3d-stage { position: relative; width: 100%; }
+.shelf3d-preparing { min-height: 420px; display: grid; place-items: center; color: var(--subtle); font: 12px var(--mono); }
+
+/* One real button over every book. */
+.shelf3d-hits { position: absolute; inset: 0; pointer-events: none; }
+.shelf3d-hit { position: absolute; padding: 0; pointer-events: auto; border-radius: 2px; touch-action: manipulation; }
+/* A light ring with a dark halo shows on any spine and on the wood. */
+.shelf3d-hit:focus-visible { outline: 2px solid #fff1cb; outline-offset: 3px; box-shadow: 0 0 0 6px #14110db3; z-index: 1; }
+.shelf3d-sample { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); padding: 1px 4px; border-radius: 2px; background: #15120ecc; color: #f3e5ca; font: 7px/1.5 var(--mono); letter-spacing: .4px; text-transform: uppercase; pointer-events: none; }
+
+/* While a book is out, the canvas fills the window inside this dialog. */
+.shelf3d-dialog { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: hidden; color: #f3e5ca; touch-action: none; user-select: none; -webkit-user-select: none; }
+.shelf3d-dialog:focus-visible { outline: none; }
+.shelf3d-dialog::backdrop { background: #0b0d0b00; backdrop-filter: blur(0); transition: background .55s ease, backdrop-filter .55s ease; }
+.shelf3d-dialog.is-held::backdrop, .shelf3d-dialog.is-open::backdrop { background: #0b0d0b61; backdrop-filter: blur(3px); }
+.shelf3d-dialog > :not(canvas) { z-index: 1; }
+.shelf3d-dialog button:focus-visible, .shelf3d-dialog a:focus-visible { outline: 2px solid #f0c987; outline-offset: 4px; }
+
+.shelf3d-topline { position: absolute; top: 22px; left: 36px; right: 36px; display: flex; align-items: center; justify-content: space-between; gap: 16px; pointer-events: none; }
+.shelf3d-topline .eyebrow { max-width: min(70vw, 720px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 7px 12px; border-radius: 3px; background: #14110dcc; color: #e9dfc8; font-size: 9px; letter-spacing: 2px; }
+.shelf3d-topline .close-button { width: 38px; height: 38px; border-radius: 50%; background: #14110dcc; color: #f3e5ca; pointer-events: auto; }
+.shelf3d-hint { position: absolute; left: 0; right: 0; bottom: 84px; margin: 0; text-align: center; font: 9px/1.6 var(--mono); letter-spacing: .3px; color: #f3e5ca; pointer-events: none; }
+.shelf3d-hint span { padding: 4px 9px; border-radius: 3px; background: #14110d99; }
+.shelf3d-controls { position: absolute; left: 0; right: 0; bottom: 26px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 18px; pointer-events: none; }
+.shelf3d-controls > * { pointer-events: auto; }
+.shelf3d-action { font: 10px var(--mono); letter-spacing: .4px; padding: 13px 21px; color: #f3e5ca; background: #1b1610e6; border: 1px solid #bda47399; border-radius: 2px; }
+.shelf3d-action span { margin-left: 22px; color: #e5b879; }
+.shelf3d-text { font: 9px var(--mono); padding: 12px 14px; color: #f3e5ca; background: #1b1610cc; border: 1px solid #bda47355; border-radius: 2px; }
+.shelf3d-return { font: 9px var(--mono); padding: 12px 6px; color: #f3e5ca; text-decoration: underline; text-underline-offset: 4px; text-shadow: 0 1px 6px #000c; }
+.shelf3d-folio { display: flex; align-items: center; gap: 10px; padding: 2px 6px; border-radius: 3px; background: #14110dcc; font: 9px var(--mono); color: #e9dfc8; white-space: nowrap; }
+.shelf3d-folio button { min-width: 34px; min-height: 34px; font-size: 16px; color: #f3e5ca; }
+.shelf3d-folio button[aria-disabled="true"] { opacity: .35; cursor: default; }
+.shelf3d-folio small { margin-left: 8px; color: #b9aa88; font-size: 8px; }
+.shelf3d-dialog.is-shelf .shelf3d-topline, .shelf3d-dialog.is-shelf .shelf3d-controls { opacity: 0; transition: opacity .3s; }
+
+/* The book's text for reading without the picture. Colours follow the reader's paper. */
+.shelf3d-notes { position: absolute; top: 84px; right: 24px; bottom: 130px; width: min(520px, calc(100vw - 48px)); height: fit-content; max-height: calc(100svh - 214px); overflow: auto; overscroll-behavior: contain; display: grid; grid-template-columns: 1fr 1fr; gap: 28px; padding: 26px 28px; border-radius: 3px; background: #f1ead9; color: #332d25; box-shadow: 0 14px 50px #0008; text-align: left; user-select: text; -webkit-user-select: text; touch-action: pan-y; }
+.shelf3d-notes h3 { font: 400 24px/1.2 var(--serif); margin: 0 0 9px; }
+.shelf3d-notes p { font-size: 12px; color: #6b5e49; margin: 0 0 10px; }
+.shelf3d-notes blockquote { font: 23px/1.4 var(--serif); margin: 12px 0; }
+.shelf3d-notes small { font: 9px/1.7 var(--mono); color: #6b5e49; }
+.shelf3d-notes dl { font-size: 11px; line-height: 1.6; margin: 0; }
+.shelf3d-notes dl > div { padding: 8px 0; border-top: 1px solid #b5a17a55; }
+.shelf3d-notes dt { font: 8px var(--mono); text-transform: uppercase; color: #6b5e49; }
+.shelf3d-notes dd { margin: 5px 0 0; }
+.shelf3d-notes a { font-size: 10px; color: #7a5724; text-decoration: underline; text-underline-offset: 3px; }
+.shelf3d-ask { display: block; margin-top: 18px; padding: 0 0 5px; font: 11px/1.6 var(--mono); color: #7a5724; text-align: left; border-bottom: 1px solid #bba27477; }
+.shelf3d-notes button:focus-visible, .shelf3d-notes a:focus-visible { outline-color: #7a5724; }
+
+@media (max-width: 620px) {
+  .shelf3d { margin-inline: -15px; }
+  .shelf3d-topline { top: 14px; left: 14px; right: 14px; }
+  .shelf3d-topline .eyebrow { font-size: 8px; }
+  .shelf3d-hint { bottom: 118px; }
+  .shelf3d-controls { bottom: 16px; gap: 8px 10px; }
+  .shelf3d-action { padding: 12px 14px; }
+  .shelf3d-action span { margin-left: 12px; }
+  .shelf3d-controls::before { content: ''; flex-basis: 100%; order: 1; }
+  .shelf3d-folio { order: 0; }
+  .shelf3d-controls > button { order: 2; }
+  .shelf3d-notes { top: auto; left: 12px; right: 12px; bottom: 156px; width: auto; max-height: 38svh; grid-template-columns: 1fr; gap: 10px; padding: 16px; }
+  .shelf3d-notes blockquote { font-size: 19px; margin: 8px 0; }
+  .shelf3d-notes h3 { font-size: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shelf3d-dialog::backdrop, .shelf3d-dialog.is-shelf .shelf3d-topline, .shelf3d-dialog.is-shelf .shelf3d-controls { transition: none; }
+}

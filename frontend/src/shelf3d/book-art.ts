@@ -72,7 +72,47 @@ function averageColor(image: CanvasImageSource) {
 }
 const luminance = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (.2126 * (n >> 16) + .7152 * ((n >> 8) & 255) + .0722 * (n & 255)) / 255; };
 
-export type BookArt = {front: Layer; back: Layer; wrap: Layer; base: string; setCover: (image: CanvasImageSource & {width: number; height: number}) => void};
+type Picture = CanvasImageSource & {width: number; height: number};
+export type BookArt = {
+  front: Layer; back: Layer; wrap: Layer; base: string;
+  setCover: (image: Picture) => void;
+  // The photographed spine and its four corners in the photograph (top left, top right, bottom right, bottom left).
+  setSpine: (image: Picture, corners: [number, number][]) => void;
+  // Board faces are drawn small while the book is shelved, where only a sliver of them shows, and in full once it is handled.
+  setSharp: (sharp: boolean) => void;
+};
+
+// Draw the part of a photograph bounded by `corners` into a rectangle, undoing its perspective.
+// Canvas has no projective transform, so the rectangle is cut into small triangles that are each mapped affinely.
+function drawQuad(ctx: Ctx, image: Picture, corners: [number, number][], x: number, y: number, w: number, h: number) {
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = corners;
+  const dx1 = x1 - x2, dx2 = x3 - x2, sx = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, sy = y0 - y1 + y2 - y3, det = dx1 * dy2 - dx2 * dy1;
+  const g = det ? (sx * dy2 - dx2 * sy) / det : 0, k = det ? (dx1 * sy - sx * dy1) / det : 0;
+  const a = x1 - x0 + g * x1, b = x3 - x0 + k * x3, d = y1 - y0 + g * y1, e = y3 - y0 + k * y3;
+  const source = (u: number, v: number): [number, number] => { const q = g * u + k * v + 1; return [(a * u + b * v + x0) / q, (d * u + e * v + y0) / q]; };
+  const columns = 4, rows = Math.max(8, Math.round(columns * h / Math.max(1, w) * .5));
+  const triangle = (p: [number, number][], s: [number, number][]) => {
+    const den = (s[0][0] - s[2][0]) * (s[1][1] - s[2][1]) - (s[1][0] - s[2][0]) * (s[0][1] - s[2][1]);
+    if (Math.abs(den) < 1e-9) return;
+    const m = (i: 0 | 1) => {
+      const A = ((p[0][i] - p[2][i]) * (s[1][1] - s[2][1]) - (p[1][i] - p[2][i]) * (s[0][1] - s[2][1])) / den;
+      const C = ((p[1][i] - p[2][i]) * (s[0][0] - s[2][0]) - (p[0][i] - p[2][i]) * (s[1][0] - s[2][0])) / den;
+      return [A, C, p[2][i] - A * s[2][0] - C * s[2][1]];
+    };
+    const [ax, cx, ex] = m(0), [ay, cy, ey] = m(1);
+    // Grow the clip a little about its middle so neighboring triangles leave no hairline.
+    const mx = (p[0][0] + p[1][0] + p[2][0]) / 3, my = (p[0][1] + p[1][1] + p[2][1]) / 3;
+    ctx.save(); ctx.beginPath();
+    p.forEach(([px, py], i) => { const gx = px + Math.sign(px - mx) * .7, gy = py + Math.sign(py - my) * .7; if (i) ctx.lineTo(gx, gy); else ctx.moveTo(gx, gy); });
+    ctx.closePath(); ctx.clip(); ctx.transform(ax, ay, cx, cy, ex, ey); ctx.drawImage(image, 0, 0); ctx.restore();
+  };
+  for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) {
+    const u0 = c / columns, u1 = (c + 1) / columns, v0 = r / rows, v1 = (r + 1) / rows;
+    const P = (u: number, v: number): [number, number] => [x + u * w, y + v * h];
+    triangle([P(u0, v0), P(u1, v0), P(u1, v1)], [source(u0, v0), source(u1, v0), source(u1, v1)]);
+    triangle([P(u0, v0), P(u1, v1), P(u0, v1)], [source(u0, v0), source(u1, v1), source(u0, v1)]);
+  }
+}
 
 // `wrapLength` is the outside distance from board edge to board edge;
 // `spineRange` is the part of it that is the flat spine panel.
@@ -81,15 +121,25 @@ export function drawBookArt(book: BookLike, spec: BookSpec, boardW: number, wrap
   const front = layer(W, H), back = layer(W, H), wrap = layer(wrapLength * ppm, H);
   const title = spineLabel(book.title), author = authorLine(book.author);
   const jacket = spec.kind === 'jacket';
-  const art: BookArt = {front, back, wrap, base: spec.color, setCover: () => {}};
-
+  const art: BookArt = {front, back, wrap, base: spec.color, setCover: () => {}, setSpine: () => {}, setSharp: () => {}};
+  // Everything is drawn in full-size units. A shelved book keeps small canvases: its spine at about the
+  // resolution a screen shows it, its boards (seen edge-on, if at all) at a quarter, and the
+  // roughness and metal layers at half of those. In the hand it is redrawn at full size.
+  let sharp = false, lastCover: Picture | null = null, photo: {image: Picture; corners: [number, number][]} | null = null;
+  const sizeLayers = () => {
+    const sizes = [[front, W, sharp ? 1 : .25], [back, W, sharp ? 1 : .25], [wrap, wrapLength * ppm, sharp ? 1 : .65]] as const;
+    for (const [surface, width, k] of sizes) for (const [canvas, ctx, scale] of [[surface.color, surface.c, k], [surface.orm, surface.o, sharp ? 1 : k / 2]] as const) {
+      canvas.width = Math.max(4, Math.round(width * scale)); canvas.height = Math.max(4, Math.round(H * scale)); ctx.setTransform(canvas.width / width, 0, 0, canvas.height / H, 0, 0);
+    }
+  };
+  sizeLayers();
   const draw = (cover: (CanvasImageSource & {width: number; height: number}) | null) => {
     const base = cover ? averageColor(cover) ?? spec.color : spec.color;
     art.base = base;
     const light = luminance(base) > .56;
     const ground: Ink = jacket ? {color: base, rough: .62 - .36 * spec.gloss, metal: 0} : {color: base, rough: .93, metal: 0};
     const ink: Ink = jacket ? {color: light ? '#1c1a17' : '#f4eedf', rough: ground.rough, metal: 0} : foils[spec.foil];
-    for (const surface of [front, back, wrap]) paint(surface, ground, ctx => ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height));
+    for (const surface of [front, back, wrap]) paint(surface, ground, ctx => ctx.fillRect(0, 0, 1e5, 1e5));
 
     // Front board.
     if (cover) {
@@ -163,7 +213,18 @@ export function drawBookArt(book: BookLike, spec: BookSpec, boardW: number, wrap
     // Boards shelved for years: the head and the spine edges are a little sunned.
     if (!jacket) for (const surface of [wrap]) { const fade = surface.c.createLinearGradient(0, 0, 0, H); fade.addColorStop(0, 'rgba(255,240,205,.07)'); fade.addColorStop(.12, 'rgba(255,240,205,0)'); fade.addColorStop(.9, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,.1)'); surface.c.fillStyle = fade; surface.c.fillRect(0, 0, surface.color.width, H); }
   };
-  draw(null);
-  art.setCover = image => draw(image);
+  const redraw = () => {
+    draw(lastCover);
+    // A photograph of the real spine replaces the set title; nothing about the spine is invented.
+    if (photo) {
+      const x0 = spineRange[0] * ppm, x1 = spineRange[1] * ppm;
+      wrap.o.fillStyle = ormStyle({color: '', rough: .58, metal: 0}); wrap.o.fillRect(x0, 0, x1 - x0, H);
+      drawQuad(wrap.c, photo.image, photo.corners, x0, 0, x1 - x0, H);
+    }
+  };
+  redraw();
+  art.setCover = image => { lastCover = image; redraw(); };
+  art.setSpine = (image, corners) => { photo = {image, corners}; redraw(); };
+  art.setSharp = on => { if (on === sharp) return; sharp = on; sizeLayers(); redraw(); };
   return art;
 }
