@@ -73,12 +73,12 @@ export function walnut(anisotropy = 8): PbrSet {
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const u = x / width, v = y / height;
     // Growth rings: lines along the board that wander and now and then arch.
-    const wander = slow(u, v, 2, 2) * 2.6 + slow(u, v, 5, 4) * .7 + fine(u, v, 14, 9) * .12;
+    const wander = slow(u, v, 2, 2) * 1.5 + slow(u, v, 5, 4) * .7 + fine(u, v, 14, 9) * .12;
     const rings = v * 22 + wander * 3.1;
     const phase = rings - Math.floor(rings);
     const latewood = smooth((phase - .6) / .34) * (1 - smooth((phase - .95) / .05));
     // Fibers: noise stretched hard along the grain, and broad color streaks.
-    const fiber = fine(u, v, 16, 300) * .55 + fine(u, v, 48, 512) * .45;
+    const fiber = fine(u, v, 3, 300) * .55 + fine(u, v, 9, 512) * .45;
     const streak = slow(u, v, 3, 40) * .6 + slow(u, v, 2, 11) * .4;
     // Open pores: hair-thin dashes a few millimeters long, denser in earlywood.
     const pores = smooth((pore(u, v, 96, 1024) * .62 + pore(u, v, 150, 1024) * .38 - (.735 + .06 * latewood)) / .05);
@@ -86,10 +86,10 @@ export function walnut(anisotropy = 8): PbrSet {
     const shade = clamp01(.42 + .3 * latewood + .16 * (fiber - .5) + .34 * (streak - .5));
     // Chocolate heartwood with a gray-violet cast in places.
     let r = mix(.44, .2, shade) + .03 * (hue - .5), g = mix(.3, .125, shade) + .004 * (hue - .5), b = mix(.205, .082, shade) - .016 * (hue - .5);
-    const dark = 1 - .17 * pores; r *= dark; g *= dark; b *= dark;
+    const dark = 1 - .1 * pores; r *= dark; g *= dark; b *= dark;
     const i = 4 * (y * width + x);
     color[i] = 255 * clamp01(r); color[i + 1] = 255 * clamp01(g); color[i + 2] = 255 * clamp01(b); color[i + 3] = 255;
-    heightField[y * width + x] = -pores * .34 + (fiber - .5) * .2 - latewood * .05;
+    heightField[y * width + x] = -pores * .2 + (fiber - .5) * .12 - latewood * .05;
     rough[y * width + x] = .5 + .16 * pores + .1 * (fiber - .5) - .08 * latewood;
   }
   return {

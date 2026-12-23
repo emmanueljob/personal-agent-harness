@@ -14,7 +14,7 @@ export class Leaf {
   readonly mesh: THREE.Mesh;
   readonly front: THREE.MeshStandardMaterial; readonly back: THREE.MeshStandardMaterial;
   index = -1; flying = false; held = false; dest: 0 | 1 = 1;
-  root = 0; tip = 0; rootSpeed = 0; tipSpeed = 0; twist = 0; twistGoal = 0;
+  root = 0; tip = 0; rootSpeed = 0; tipSpeed = 0; twist = 0; twistGoal = 0; pace = 1;
   private position: THREE.BufferAttribute; private row = newCurve();
 
   constructor(private pageH: number, paper: string, tooth: THREE.Texture, prepare: (material: THREE.MeshStandardMaterial) => THREE.MeshStandardMaterial) {

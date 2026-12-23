@@ -51,7 +51,10 @@ export function occlude<T extends THREE.Material>(material: T, bay: BayUniforms,
       .replace('#include <common>', '#include <common>\n' + header)
       .replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
         float shelfAo = shelfOcclusion();
-        reflectedLight.indirectDiffuse *= shelfAo;
+        // Where a standing book meets the shelf the light dies in a tight line.
+        float foot = mix(1.0, .4 + .6 * smoothstep(0.0, .006, vOccPosition.y - uBayMin.y), uSlot.w);
+        reflectedLight.directDiffuse *= foot;
+        reflectedLight.indirectDiffuse *= shelfAo * foot;
         reflectedLight.indirectSpecular *= shelfAo;
         #if defined( USE_CLEARCOAT )
           clearcoatSpecularIndirect *= shelfAo;

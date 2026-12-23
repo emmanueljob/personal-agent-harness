@@ -4,6 +4,7 @@ import {bookSpec, type BookLike, type BookSpec} from './book-spec';
 import {BookRig, type Kit} from './book-rig';
 import {arrange, buildBay, restMatrix, BOARD, type Bay, type Placement} from './bookcase';
 import {bayUniforms} from './occlusion';
+import {Focus} from './focus';
 import {Handling, type Frame, type Shelved, type Stage} from './handling';
 import {bookCloth, bookPaper, pageEdges, walnut} from './pbr-textures';
 
@@ -14,6 +15,7 @@ export type ShelfOptions = {
   coverUrl: (book: BookLike) => string | null;
   manualClock?: boolean;       // advance() is called by the host instead of requestAnimationFrame
   pixelRatio?: number;
+  depthOfField?: boolean;      // false on low tiers: the shelf stays sharp behind a held book
   onChange?: (state: {stage: Stage; index: number; spread: number}) => void;
 };
 
@@ -35,6 +37,7 @@ export class ShelfScene {
   private warmLeaf!: {mesh: THREE.Mesh; dispose: () => void};
   readonly handling: Handling;
   private frameInfo: Frame = {eyeY: 0, lift: 0, distance: 1, halfHeight: 1, aspect: 1, innerWidth: 1, innerHeight: 1};
+  private lens: Focus;
   private raycaster = new THREE.Raycaster(); private pointer = new THREE.Vector2(); private last = 0;
   private press: {x: number; y: number; dragging: boolean} | null = null;
 
@@ -100,7 +103,7 @@ export class ShelfScene {
     key.position.set(-1.25, innerHeight / 2 + 1.45, 1.55); key.target.position.set(0, innerHeight / 2, -depth / 2);
     key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
     Object.assign(key.shadow.camera, {left: -.7, right: .7, top: .6, bottom: -.6, near: .4, far: 4.5});
-    key.shadow.bias = -.00012; key.shadow.normalBias = .0009; key.shadow.radius = 7; key.shadow.blurSamples = 16;
+    key.shadow.bias = -.0003; key.shadow.normalBias = .0024; key.shadow.radius = 7; key.shadow.blurSamples = 16;
     this.scene.add(key, key.target);
     const toLight = key.position.clone().sub(key.target.position);
     this.wallShadow.uShadowSlope.value.set(-toLight.x / toLight.z, -toLight.y / toLight.z);
@@ -113,11 +116,13 @@ export class ShelfScene {
     Object.assign(this.frameInfo, {innerWidth, innerHeight});
     this.handling = new Handling(this.shelved, this.frameInfo, anisotropy);
     this.handling.onChange = () => { this.dirty = true; options.onChange?.(this.state); };
+    this.lens = new Focus(renderer); this.disposables.push(this.lens);
     this.observer = new ResizeObserver(() => this.resize()); this.observer.observe(host); this.resize();
     this.listen();
     // Build the loose-leaf shader now, off the main thread where the browser allows, so the first page turn does not wait for it.
     this.warmLeaf = this.shelved[0].rig.makeLeaf(); this.disposables.push(this.warmLeaf);
     void renderer.compileAsync(this.warmLeaf.mesh, this.camera, this.scene).then(() => { this.dirty = true; });
+    if (options.depthOfField !== false) void this.lens.prepare(this.scene, this.camera, this.warmLeaf.mesh);
     if (!options.manualClock) this.frame = requestAnimationFrame(this.loop);
   }
 
@@ -174,7 +179,9 @@ export class ShelfScene {
 
   render() {
     this.dirty = false; this.frames++;
-    this.renderer.render(this.scene, this.camera);
+    const held = this.handling.held, soft = this.options.depthOfField === false ? 0 : this.handling.focus;
+    if (held && soft > .003) this.lens.render(this.scene, this.camera, soft, this.camera.position.z - held.entry.rig.group.matrix.elements[14]);
+    else this.renderer.render(this.scene, this.camera);
   }
 
   // Manual clock: step the simulation by exactly this long, then draw.

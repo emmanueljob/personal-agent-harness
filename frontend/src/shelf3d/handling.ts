@@ -36,6 +36,7 @@ const closedTurn = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.1, .34,
 
 export class Handling {
   stage: Stage = 'shelf';
+  focus = 0;      // 0 on the shelf .. 1 in the hand: how far the eye has left the shelf for the book
   held: Motion | null = null;
   onChange: () => void = () => {};
   private motions = new Map<number, Motion>();
@@ -84,7 +85,7 @@ export class Handling {
         leanMax = Math.min(.21, !other || other.spec.height >= nb.spec.height * Math.cos(a) ? a : Math.atan(gap / other.spec.height));
       }
       const seed = (nb.spec.seed >>> 3) % 100 / 100;
-      neighbors.push({entry: nb, side, drag: 0, dragSpeed: 0, dragMax: .0028 + .0034 * seed, lean: 0, leanSpeed: 0, leanMax, across: other ? other.placement.x + side * other.spec.thickness / 2 : -side * this.frame.innerWidth / 2});
+      neighbors.push({entry: nb, side, drag: 0, dragSpeed: 0, dragMax: .005 + .004 * seed, lean: 0, leanSpeed: 0, leanMax, across: other ? other.placement.x + side * other.spec.thickness / 2 : -side * this.frame.innerWidth / 2});
     }
     m = {entry, pull: 0, speed: 0, goal: 0, target: 0, returning: 0, returnTarget: 0, restPosition, restTurn, slide: spec.depth + .014 + proud - placement.spineZ, tipMax, neighbors, out: 0};
     this.motions.set(index, m);
@@ -134,8 +135,10 @@ export class Handling {
     const settledAt = this.turned + flying.filter(leaf => leaf.dest === 1).length;
     this.wantStop = stop;
     let at = this.clock;
-    for (let i = settledAt; i < stop; i++) { this.queue.push({dest: 1, at}); at += .038 + .05 * this.next(); }
-    for (let i = settledAt; i > stop; i--) { this.queue.push({dest: 0, at}); at += .038 + .05 * this.next(); }
+    // Leaves leave the thumb in uneven clumps: two or three together, then a pause.
+    const gap = () => this.next() < .4 ? .012 + .014 * this.next() : .05 + .09 * this.next();
+    for (let i = settledAt; i < stop; i++) { this.queue.push({dest: 1, at}); at += gap(); }
+    for (let i = settledAt; i > stop; i--) { this.queue.push({dest: 0, at}); at += gap(); }
   }
   private next() { this.random = (Math.imul(this.random, 1664525) + 1013904223) >>> 0; return this.random / 4294967296; }
 
@@ -146,7 +149,7 @@ export class Handling {
     if (rig.leaves.some(leaf => leaf.flying) || (forward ? this.turned >= sheets : this.turned <= 0)) return false;
     const leaf = this.launch(forward ? 1 : 0);
     if (!leaf) return false;
-    leaf.held = true; leaf.twistGoal = (height < 0 ? 1 : -1) * (forward ? .2 : -.2);
+    leaf.held = true; leaf.pace = 1; leaf.twistGoal = (height < 0 ? 1 : -1) * (forward ? .2 : -.2);
     this.dragLeaf = leaf; this.grabAngle = Math.acos(Math.min(1, Math.max(-1, across))); this.dragForward = forward; this.dragGoal = forward ? 0 : 1;
     return true;
   }
@@ -173,7 +176,7 @@ export class Handling {
     if (dest === 1) { leaf.index = this.turned + flying; leaf.root = leaf.tip = 0; }
     else { this.turned--; leaf.index = this.turned; leaf.root = leaf.tip = 1; }
     leaf.flying = true; leaf.held = false; leaf.dest = dest; leaf.rootSpeed = 0; leaf.tipSpeed = dest ? 1.6 : -1.6;
-    leaf.twist = 0; leaf.twistGoal = (this.next() - .5) * .03;
+    leaf.twist = 0; leaf.twistGoal = (this.next() - .5) * .03; leaf.pace = .8 + .45 * this.next();
     leaf.front.map = pages.recto(leaf.index); leaf.back.map = pages.versoFlipped(leaf.index); leaf.mesh.visible = true;
     this.syncPages();
     return leaf;
@@ -206,9 +209,9 @@ export class Handling {
     this.clock += dt;
     for (const m of this.motions.values()) {
       const rising = m.target > m.goal, holdingOpen = m === this.held && this.alpha > .06 && m.target < 1;
-      const rate = holdingOpen ? 0 : rising ? (m.target <= HOVER ? 1.5 : .95) : m.returnTarget ? (m.goal < .1 ? .36 : .86) : 1.3;
+      const rate = holdingOpen ? 0 : rising ? (m.target <= HOVER ? 1.5 : .98 * (.38 + .62 * smooth(m.goal / .22))) : m.returnTarget ? (m.goal < .1 ? .36 : .86) : 1.3;
       m.goal += Math.min(rate * dt, Math.max(-rate * dt, m.target - m.goal));
-      m.speed += (17 * 17 * (m.goal - m.pull) - 2 * .8 * 17 * m.speed) * dt; m.pull += m.speed * dt;
+      m.speed += (17 * 17 * (m.goal - m.pull) - 2 * .58 * 17 * m.speed) * dt; m.pull += m.speed * dt;
       m.returning += (m.returnTarget - m.returning) * (1 - Math.exp(-dt * 9));
       for (const n of m.neighbors) {
         const dragGoal = n.dragMax * smooth(m.out / .35);
@@ -264,8 +267,9 @@ export class Handling {
         const gap = Math.abs(leaf.dest - leaf.tip);
         // Its weight keeps pressing it down, so the last few degrees take a moment rather than forever.
         const weight = (leaf.dest ? 1 : -1) * 5;
-        leaf.rootSpeed += (7.6 * 7.6 * (leaf.dest - leaf.root) - 2 * .96 * 7.6 * leaf.rootSpeed + weight) * dt;
-        leaf.tipSpeed += (12.5 * 12.5 * (leaf.root - leaf.tip) - 2 * .52 * 12.5 * leaf.tipSpeed - 1.1 * leaf.tipSpeed * Math.abs(leaf.tipSpeed) + weight * .8) * dt;
+        const fall = 7.6 * leaf.pace, follow = 12.5 * leaf.pace;
+        leaf.rootSpeed += (fall * fall * (leaf.dest - leaf.root) - 2 * .96 * fall * leaf.rootSpeed + weight) * dt;
+        leaf.tipSpeed += (follow * follow * (leaf.root - leaf.tip) - 2 * .52 * follow * leaf.tipSpeed - 1.1 * leaf.tipSpeed * Math.abs(leaf.tipSpeed) + weight * .8) * dt;
         leaf.tipSpeed *= Math.exp(-dt * 16 * smooth(1 - gap / .11));
       }
       leaf.root += leaf.rootSpeed * dt; leaf.tip += leaf.tipSpeed * dt;
@@ -304,7 +308,7 @@ export class Handling {
     for (const n of m.neighbors) if (!this.motions.has(n.entry.index) || this.motions.get(n.entry.index) === m) { n.entry.rig.group.matrix.copy(n.entry.rest); n.entry.rig.group.matrixWorldNeedsUpdate = true; n.entry.rig.slot.value.copy(n.entry.slotRest); }
     if (m !== this.held) return;
     entry.rig.endReading(); entry.rig.pose(0, 1); this.posed = {alpha: -1, right: -1, left: false, top: false};
-    this.held = null; this.alpha = this.alphaGoal = this.alphaSpeed = 0; this.turned = 0; this.onChange();
+    this.held = null; this.focus = 0; this.alpha = this.alphaGoal = this.alphaSpeed = 0; this.turned = 0; this.onChange();
     if (this.pending >= 0) { const next = this.pending; this.pending = -1; this.take(next); }
   }
 
@@ -325,11 +329,13 @@ export class Handling {
     let tip = 0, y = 0, z = 0, carry = 0;
     if (!returning) {
       const tipping = smooth(p / .15), sliding = smooth((p - .13) / .32);
-      carry = smooth((p - .42) / .58) + Math.max(0, p - 1) * 1.1;
-      tip = m.tipMax * tipping * (1 - .72 * sliding) * (1 - clamp01(carry)); z = m.slide * sliding; y = .004 * sliding;
+      carry = smooth((p - .42) / .58) + Math.max(0, p - 1) * 2.4;
+      // The hand takes the book's weight as it leaves the shelf, so it rises a little on the way out.
+      tip = m.tipMax * tipping * (1 - .72 * sliding) * (1 - clamp01(carry)); z = m.slide * sliding; y = .004 * sliding + .014 * smooth((p - .25) / .2);
     } else {
-      carry = smooth((p - .4) / .6) + Math.max(0, p - 1) * 1.1;
-      z = .012 * clamp01(p / .1) + (m.slide - .012) * smooth((p - .1) / .3); y = .003 * smooth((p - .2) / .2);
+      // It arrives closed and square in front of its slot, waits a beat, then goes in.
+      carry = smooth((p - .5) / .5) + Math.max(0, p - 1) * 2.4;
+      z = .012 * clamp01(p / .1) + (m.slide - .012) * smooth((p - .1) / .32); y = .016 * smooth((p - .16) / .24);
     }
     // Tip about the foot of the spine, where the book's weight rests as its head comes out.
     tipTurn.setFromAxisAngle(X, tip);
@@ -339,9 +345,9 @@ export class Handling {
     if (carry > 0) {
       const lift = Math.sin(Math.PI * clamp01(carry));
       outPosition.lerp(heldPosition, carry); outPosition.z += .03 * lift; outPosition.y += .012 * lift;
-      const turning = smooth((carry - .08) / .92) + Math.max(0, carry - 1);
-      outTurn.slerp(heldTurn, turning);
+      outTurn.slerp(heldTurn, carry);
     }
+    lastCarry = clamp01(carry);
     return carry > 0 ? 1 : clamp01(z / m.slide);
   }
 
@@ -349,7 +355,8 @@ export class Handling {
     for (const m of this.motions.values()) {
       const {entry} = m, {rig} = entry;
       if (m === this.held || m.pull > .4) this.heldPose(m);
-      const outA = this.path(m, false, position, turn), outB = m.returning > .001 ? this.path(m, true, positionB, turnB) : outA;
+      const outA = this.path(m, false, position, turn), carryA = lastCarry, outB = m.returning > .001 ? this.path(m, true, positionB, turnB) : outA;
+      if (m === this.held) this.focus = mix(carryA, lastCarry, m.returning);
       if (m.returning > .001) { position.lerp(positionB, m.returning); turn.slerp(turnB, m.returning); }
       m.out = mix(outA, outB, m.returning);
       rig.group.matrix.compose(position, turn, ONE); rig.group.matrixWorldNeedsUpdate = true;
@@ -380,3 +387,4 @@ export class Handling {
   }
 }
 const tipMatrix = new THREE.Matrix4();
+let lastCarry = 0;

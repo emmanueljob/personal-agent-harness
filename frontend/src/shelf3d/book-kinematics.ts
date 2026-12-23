@@ -60,7 +60,9 @@ function solveTop(curve: PageCurve, stations: Float32Array, x0: number, z0: numb
   const width = stations[PAGE_SEGMENTS], delta = theta0 - thetaEnd;
   const rise = target - ((x0 - px) * nx + (z0 - pz) * nz);
   const natural = sineIntegral(Math.min(Math.abs(delta), 3.1));
-  const lambda = Math.abs(delta) > .04 ? Math.min(.22 * width, Math.max(.0035, rise / Math.max(natural, .02))) : .1 * width;
+  // Paper is stiff: it cannot fold tighter than about a centimeter, so near the
+  // gutter the top page lifts off the stack in a broad curve instead of a crease.
+  const lambda = Math.abs(delta) > .04 ? Math.min(.22 * width, Math.max(.065 * width, rise / Math.max(natural, .02))) : .1 * width;
   const evaluate = (c: number) => {
     for (let k = 0; k <= PAGE_SEGMENTS; k++) { const e = stations[k] / lambda, decay = Math.exp(-e); curve.theta[k] = thetaEnd + delta * decay + c * e * decay; }
     integrate(curve, stations, x0, z0);

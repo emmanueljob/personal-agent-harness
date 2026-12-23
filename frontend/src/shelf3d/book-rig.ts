@@ -109,20 +109,20 @@ class Wrap {
     this.position = new THREE.BufferAttribute(new Float32Array(total * 3), 3); this.position.setUsage(THREE.DynamicDrawUsage);
     this.normal = new THREE.BufferAttribute(new Float32Array(total * 3), 3); this.normal.setUsage(THREE.DynamicDrawUsage);
     const uv = new THREE.BufferAttribute(new Float32Array(total * 2), 2), length = run[count - 1];
-    const index: number[] = [];
+    const index: number[] = [], inner: number[] = [];
     for (let i = 0; i < count; i++) {
       const u = run[i] / length;
       uv.setXY(2 * i, u, 0); uv.setXY(2 * i + 1, u, 1); uv.setXY(2 * (count + i), u, 0); uv.setXY(2 * (count + i) + 1, u, 1);
       if (i === count - 1) continue;
       const a = 2 * i, b = 2 * (count + i), top = 4 * count + 2 * i, bottom = 6 * count + 2 * i;
       index.push(a, a + 2, a + 3, a, a + 3, a + 1);          // outside
-      index.push(b, b + 3, b + 2, b, b + 1, b + 3);          // inside
-      index.push(top, top + 3, top + 2, top, top + 1, top + 3);
-      index.push(bottom, bottom + 2, bottom + 3, bottom, bottom + 3, bottom + 1);
+      inner.push(b, b + 3, b + 2, b, b + 1, b + 3);          // inside
+      inner.push(top, top + 3, top + 2, top, top + 1, top + 3);
+      inner.push(bottom, bottom + 2, bottom + 3, bottom, bottom + 3, bottom + 1);
     }
     this.geometry.setAttribute('position', this.position); this.geometry.setAttribute('normal', this.normal); this.geometry.setAttribute('uv', uv);
-    this.geometry.setIndex(index);
-    this.geometry.addGroup(0, index.length, 0);
+    this.geometry.setIndex([...index, ...inner]);
+    this.geometry.addGroup(0, index.length, 0); this.geometry.addGroup(index.length, inner.length, 1);
   }
   update(section: Section) {
     const {count, clothT, position: p, normal: n} = this, half = this.height / 2, profile = section.profile, outward = section.profileNormal;
@@ -213,7 +213,7 @@ export class BookRig {
       return keep(new THREE.MeshPhysicalMaterial({
         map: canvasTexture(layer.color, true), roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1,
         normalMap: weave, normalScale: new THREE.Vector2(cloth ? .6 : .12, cloth ? .6 : .12),
-        ...(cloth ? {sheen: .55, sheenRoughness: .6, sheenColor: new THREE.Color(spec.color).lerp(new THREE.Color('#ffffff'), .35)} : {clearcoat: spec.gloss > .55 ? .55 : .08, clearcoatRoughness: .22}),
+        ...(cloth ? {sheen: .55, sheenRoughness: .6, sheenColor: new THREE.Color(spec.color).lerp(new THREE.Color('#ffffff'), .35)} : {clearcoat: spec.gloss > .55 ? .26 : .06, clearcoatRoughness: .36}),
       }));
     };
     const frontMaterial = cover(art.front, boardW), backMaterial = cover(art.back, boardW), wrapMaterial = cover(art.wrap, wrapLength);
@@ -243,7 +243,9 @@ export class BookRig {
     this.rightMesh = mesh(this.rightStack.geometry, [this.pageMaterial, cut, lining]);
     this.leftMesh = mesh(this.leftStack.geometry, [this.facingMaterial, cut, lining]);
     this.wrap = new Wrap(this.section.profileCount, spec.clothT, height, run);
-    mesh(this.wrap.geometry, wrapMaterial);
+    // Inside the hinge the endpaper carries on across the joint; the cover's own color never shows there.
+    const hinge = keep(new THREE.MeshStandardMaterial({color: new THREE.Color(spec.color).lerp(new THREE.Color('#110d0b'), .46), roughness: .92}));
+    mesh(this.wrap.geometry, [wrapMaterial, hinge]);
     const bandTexture = headbandTexture(spec.headband); bandTexture.repeat.set(spec.blockT / .008, 1); this.textures.push(bandTexture);
     const bandMaterial = keep(new THREE.MeshStandardMaterial({map: bandTexture, roughness: .7}));
     this.bands = [pageH / 2 - .0002, -pageH / 2 + .0002].map(y => { const band = new Headband(y, .0013); mesh(band.geometry, bandMaterial); return band; });
@@ -272,7 +274,7 @@ export class BookRig {
     // Printed endpaper pasted inside the boards, with the cloth turned in around it.
     const canvas = document.createElement('canvas'), scale = 3200; canvas.width = Math.round(this.boardW * scale); canvas.height = Math.round(this.spec.height * scale);
     const c = canvas.getContext('2d')!, rim = .0032 * scale;
-    c.fillStyle = this.spec.kind === 'cloth' ? this.spec.color : '#d9d2c2'; c.fillRect(0, 0, canvas.width, canvas.height);
+    c.fillStyle = this.spec.kind === 'cloth' ? this.spec.color : this.art.base; c.fillRect(0, 0, canvas.width, canvas.height);
     c.save(); c.beginPath(); c.rect(rim, rim, canvas.width - 2 * rim, canvas.height - 2 * rim); c.clip();
     c.fillStyle = this.spec.color; c.fillRect(0, 0, canvas.width, canvas.height); c.fillStyle = '#110d0b50'; c.fillRect(0, 0, canvas.width, canvas.height);
     c.strokeStyle = '#edcf9040'; c.lineWidth = 1;

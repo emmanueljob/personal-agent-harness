@@ -34,6 +34,7 @@ Vite bundles `index.html` alone.
 | `bookcase.ts` | The walnut bay and where each book stands |
 | `occlusion.ts` | Ambient light reaching into the bay and between books |
 | `pbr-textures.ts` | Procedural walnut, book cloth, paper and page-edge maps |
+| `focus.ts` | Depth of field while a book is in the hand; skipped while all books are shelved |
 | `shelf-scene.ts` | Renderer, lights, camera, pointer input, render on demand |
 
 ## What a real shelf and a real book do (the cues this is built against)
@@ -53,19 +54,21 @@ Bookcase
 - The text block sits inside the boards (squares), a hollow marks the hinge, and
   a rounded spine shows a crescent of page ends at the head.
 
-Taking a book out (about 1.2 s)
+Taking a book out (about 1.4 s to settle)
 - A finger hooks the head of the spine: the book tips about the foot of the
-  spine by roughly 10 degrees before it travels (first 0.2 s).
+  spine by roughly 10 degrees before it travels (the first 0.3 s).
 - It then slides straight out along the shelf. Friction drags both neighbors
   forward a few millimeters.
 - Only when it is clear of its neighbors does it turn to face the reader.
 - It starts slowly, because it has weight, and settles with a slight overshoot.
+- Once it is in the hand the eye is on the book: the shelf behind goes soft and
+  a little darker.
 - With its support gone, the thinner neighbor falls into the gap: slow at first,
   quick at the end, one small knock.
 - Hovering is the first few degrees of the same tip, and nothing more.
 
-Putting it back (about 1.6 s, its own motion, not the reverse)
-- It is squared to its slot first, slid in until it is about a centimeter proud,
+Putting it back (about 1.7 s, its own motion, not the reverse)
+- It arrives closed and square in front of its slot, is slid in until it is about a centimeter proud,
   then pushed flush more slowly. On the way in it wedges the leaning neighbor
   upright and pushes both neighbors back into line.
 
@@ -78,8 +81,15 @@ Opening and turning
   spine staying down longest. Let go, it falls to whichever side its momentum
   carries it, the free edge trailing and landing last on a cushion of air.
 - A lifted page lets a little warm light through and shadows the page beneath.
-- Riffling releases leaves at uneven intervals; a later leaf never passes an
-  earlier one.
+- Riffling releases leaves in uneven clumps, two or three together and then a
+  pause, each falling at its own pace; a later leaf never passes an earlier one.
+
+## How it was checked
+
+Frames are captured at fixed intervals from the lab with a manual clock and laid
+out as contact sheets. A separate reviewer that sees only those images and the
+cue list above, never the code, lists what still reads as computer-generated;
+the list is worked through and the frames captured again.
 
 ## Assets and provenance
 

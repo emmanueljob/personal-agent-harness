@@ -35,7 +35,7 @@ export function buildBay(innerWidth: number, innerHeight: number, depth: number,
   const group = new THREE.Group(), random = prng(7411), geometries: THREE.BufferGeometry[] = [];
   const material = occlude(new THREE.MeshPhysicalMaterial({
     map: wood.map, normalMap: wood.normalMap, roughnessMap: wood.roughnessMap, roughness: 1, metalness: 0,
-    normalScale: new THREE.Vector2(.55, .55), clearcoat: .1, clearcoatRoughness: .55,
+    normalScale: new THREE.Vector2(.42, .42), clearcoat: .1, clearcoatRoughness: .55,
   }), uniforms, openSlot());
   const add = (w: number, h: number, d: number, grain: 0 | 1 | 2, x: number, y: number, z: number) => {
     const geometry = board(w, h, d, grain, random); geometries.push(geometry);
@@ -44,7 +44,9 @@ export function buildBay(innerWidth: number, innerHeight: number, depth: number,
   const outerHeight = innerHeight + 2 * BOARD, front = .003;
   // Sides run the full height; the shelf and top are housed between them, set back a hair.
   for (const side of [-1, 1]) add(BOARD, outerHeight, depth + front, 1, side * (innerWidth + BOARD) / 2, innerHeight / 2, (front - depth) / 2);
-  add(innerWidth, BOARD, depth, 0, 0, -BOARD / 2, -depth / 2);
+  // The shelf is lit from above and shades nothing that matters; left out of the shadow map it
+  // cannot smear the map where the feet of the spines meet it.
+  add(innerWidth, BOARD, depth, 0, 0, -BOARD / 2, -depth / 2).castShadow = false;
   add(innerWidth, BOARD, depth, 0, 0, innerHeight + BOARD / 2, -depth / 2);
   add(innerWidth + 2 * BOARD - .008, outerHeight - .008, BACK, 1, 0, innerHeight / 2, -depth - BACK / 2 + .0002);
   uniforms.uBayMin.value.set(-innerWidth / 2, 0, -depth); uniforms.uBayMax.value.set(innerWidth / 2, innerHeight, 0);
