@@ -1,0 +1,66 @@
+import * as THREE from 'three';
+
+// Ambient light reaches the inside of a bookcase only through its open front.
+// Rather than bake that (books move, so a bake would hold stale shadows), each
+// fragment works out how much of the opening it can see: the solid angle of a
+// rectangular window, in closed form. Book sides add a second window for the
+// slot between their neighbors, so a gap goes dark as it gets deeper and
+// lightens again as soon as the neighbor leaves.
+
+export type BayUniforms = {
+  uBayMin: {value: THREE.Vector3}; uBayMax: {value: THREE.Vector3};
+  uBayShape: {value: THREE.Vector2};      // x: gamma that stands in for bounced light, y: floor
+};
+export type SlotUniform = {value: THREE.Vector4};   // free span x0..x1, slot front z, strength
+
+export function bayUniforms(): BayUniforms {
+  return {uBayMin: {value: new THREE.Vector3()}, uBayMax: {value: new THREE.Vector3()}, uBayShape: {value: new THREE.Vector2(.62, .035)}};
+}
+export const openSlot = (): SlotUniform => ({value: new THREE.Vector4(-100, 100, 0, 0)});
+
+const header = /* glsl */`
+uniform vec3 uBayMin; uniform vec3 uBayMax; uniform vec2 uBayShape; uniform vec4 uSlot;
+varying vec3 vOccPosition; varying vec3 vOccNormal;
+float shelfOcclusion() {
+  vec3 p = vOccPosition; float visible = 1.0;
+  float depth = uBayMax.z - p.z;
+  if (depth > 0.0 && p.x > uBayMin.x - .002 && p.x < uBayMax.x + .002 && p.y > uBayMin.y - .002 && p.y < uBayMax.y + .002) {
+    float d = max(depth, 1e-4);
+    float across = (atan(max(p.x - uBayMin.x, 0.0) / d) + atan(max(uBayMax.x - p.x, 0.0) / d)) / PI;
+    float upright = (atan(max(p.y - uBayMin.y, 0.0) / d) + atan(max(uBayMax.y - p.y, 0.0) / d)) / PI;
+    visible = across * upright;
+  }
+  float slotDepth = uSlot.z - p.z;
+  if (uSlot.w > 0.0 && slotDepth > 0.0) {
+    float d = max(slotDepth, 1e-4);
+    float slot = (atan(max(p.x - uSlot.x, 0.0) / d) + atan(max(uSlot.y - p.x, 0.0) / d)) / PI;
+    visible *= mix(1.0, slot, uSlot.w * abs(normalize(vOccNormal).x));
+  }
+  return uBayShape.y + (1.0 - uBayShape.y) * pow(visible, uBayShape.x);
+}`;
+
+export function occlude<T extends THREE.Material>(material: T, bay: BayUniforms, slot: SlotUniform, extra?: (shader: THREE.WebGLProgramParametersWithUniforms) => void, key = '') {
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, bay, {uSlot: slot});
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vOccPosition; varying vec3 vOccNormal;')
+      .replace('#include <project_vertex>', /* glsl */`#include <project_vertex>
+        vOccPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vOccNormal = mat3(modelMatrix) * objectNormal;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + header)
+      .replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
+        float shelfAo = shelfOcclusion();
+        reflectedLight.indirectDiffuse *= shelfAo;
+        reflectedLight.indirectSpecular *= shelfAo;
+        #if defined( USE_CLEARCOAT )
+          clearcoatSpecularIndirect *= shelfAo;
+        #endif
+        #if defined( USE_SHEEN )
+          sheenSpecularIndirect *= shelfAo;
+        #endif`);
+    extra?.(shader);
+  };
+  material.customProgramCacheKey = () => 'shelf-occlusion' + key;
+  return material;
+}
